@@ -1,11 +1,12 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { McpPatGuard } from './mcp-pat.guard';
+import { McpPatGuard, McpUploadGuard } from './mcp-pat.guard';
 import { hashToken } from './mcp-token.service';
+import { signUploadTicket } from './mcp-upload-ticket';
 
 const RAW = 'pt_mcp_0123456789abcdef0123456789abcdef';
 
-function ctx(authorization?: string) {
-  const req: any = { headers: { authorization } };
+function ctx(authorization?: string, query: Record<string, unknown> = {}) {
+  const req: any = { headers: { authorization }, query };
   return {
     _req: req,
     switchToHttp: () => ({ getRequest: () => req }),
@@ -22,7 +23,7 @@ function makePrisma(opts: {
     updates,
     mcpToken: {
       findUnique: async ({ where }: any) =>
-        opts.token && where.tokenHash === opts.token.tokenHash ? opts.token : null,
+        opts.token && (where.tokenHash === opts.token.tokenHash || where.id === opts.token.id) ? opts.token : null,
       update: async (args: any) => {
         updates.push(args);
         return { ...opts.token, ...args.data };
@@ -91,5 +92,56 @@ describe('McpPatGuard', () => {
       scopes: ['tasks:read'],
       tokenId: 't1',
     });
+  });
+});
+
+describe('McpUploadGuard', () => {
+  const make = (opts: { token: any | null; member?: any | null }) => {
+    const prisma = makePrisma(opts);
+    return { prisma, guard: new McpUploadGuard(prisma as any, new McpPatGuard(prisma as any)) };
+  };
+  const ticketFor = (tokenId = 't1', kind: 'bug' | 'task' = 'bug', entityId = 'bug1', now = Date.now()) =>
+    signUploadTicket({ tokenId, kind, entityId }, now).ticket;
+
+  it('bearer PAT → same as McpPatGuard, no upload target', async () => {
+    const { guard } = make({ token: activeToken() });
+    const c = ctx(`Bearer ${RAW}`);
+    await expect(guard.canActivate(c)).resolves.toBe(true);
+    expect(c._req.mcpSession.tokenId).toBe('t1');
+    expect(c._req.mcpUploadTarget).toBeUndefined();
+  });
+
+  it('a bad bearer is not rescued by a valid ticket', async () => {
+    const { guard } = make({ token: activeToken() });
+    await expect(guard.canActivate(ctx('Bearer pt_mcp_wrong', { ticket: ticketFor() }))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('valid ticket → session of the minting PAT + upload target', async () => {
+    const { guard, prisma } = make({ token: activeToken({ scopes: ['bugs:attach'], allowWrite: true }) });
+    const c = ctx(undefined, { ticket: ticketFor() });
+    await expect(guard.canActivate(c)).resolves.toBe(true);
+    expect(c._req.mcpSession).toMatchObject({ userId: 'u1', projectId: 'p1', tokenId: 't1', scopes: ['bugs:attach'], allowWrite: true });
+    expect(c._req.mcpUploadTarget).toEqual({ kind: 'bug', entityId: 'bug1' });
+    expect(prisma.updates).toHaveLength(1);
+  });
+
+  it.each([
+    ['no ticket', {}],
+    ['ticket array', { ticket: ['a', 'b'] }],
+    ['garbage ticket', { ticket: 'nope' }],
+    ['expired ticket', { ticket: ticketFor('t1', 'bug', 'bug1', Date.now() - 11 * 60 * 1000) }],
+  ])('%s → 401', async (_name, query) => {
+    const { guard } = make({ token: activeToken() });
+    await expect(guard.canActivate(ctx(undefined, query))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it.each([
+    ['PAT revoked', { token: activeToken({ revokedAt: new Date() }) }],
+    ['PAT expired', { token: activeToken({ expiresAt: new Date(Date.now() - 1000) }) }],
+    ['PAT deleted', { token: null }],
+    ['user left the project', { token: activeToken(), member: null }],
+  ])('ticket of a dead PAT (%s) → 401', async (_name, opts) => {
+    const { guard } = make(opts as any);
+    await expect(guard.canActivate(ctx(undefined, { ticket: ticketFor() }))).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

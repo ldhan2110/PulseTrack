@@ -8,7 +8,8 @@ import { diskStorage } from 'multer';
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { McpPatGuard, type McpSession } from './mcp-pat.guard';
+import { McpUploadGuard, type McpSession, type McpUploadTarget } from './mcp-pat.guard';
+import type { UploadKind } from './mcp-upload-ticket';
 import { requireScope } from './mcp-server.service';
 import { BugsService } from '../bugs/bugs.service';
 import { TasksService } from '../tasks/tasks.service';
@@ -53,8 +54,10 @@ type Saved = { id: string; filename: string; size: number; mimeType: string };
 // upload routes use, and are recorded through the same services, so history
 // entries and the UI behave exactly like a web upload. The token's project is
 // the isolation boundary: an entity in another project is a 404.
+// Auth is the PAT (Authorization header) or a `?ticket=` upload ticket from a
+// tool result; a ticket only works for the one bug/task it was minted for.
 @Controller('mcp')
-@UseGuards(McpPatGuard)
+@UseGuards(McpUploadGuard)
 export class McpUploadController {
   constructor(
     private readonly bugs: BugsService,
@@ -77,6 +80,7 @@ export class McpUploadController {
       this.assertFiles(files);
       const bug = await this.findInProject(session, ref, (k) => this.bugs.findByBugKey(k), (id) => this.bugs.findOne(id));
       if (!bug) throw new NotFoundException('Bug not found');
+      this.assertTicketTarget(req, 'bug', bug.id);
       return {
         attachments: await this.store(files, path.join(uploadsRoot(), 'bugs', bug.id), (f) =>
           this.bugAttachments.create(bug.id, session.userId, f),
@@ -101,6 +105,7 @@ export class McpUploadController {
       this.assertFiles(files);
       const task = await this.findInProject(session, ref, (k) => this.tasks.findByTaskKey(k), (id) => this.tasks.findOne(id));
       if (!task) throw new NotFoundException('Task not found');
+      this.assertTicketTarget(req, 'task', task.id);
       return {
         attachments: await this.store(files, path.join(uploadsRoot(), 'tasks', task.id), (f) =>
           this.attachments.create(task.id, session.userId, f),
@@ -117,6 +122,14 @@ export class McpUploadController {
       requireScope(session, scope);
     } catch (e) {
       throw new ForbiddenException((e as Error).message);
+    }
+  }
+
+  // A ticket-authorized request may only upload to the entity it was minted for.
+  private assertTicketTarget(req: any, kind: UploadKind, entityId: string) {
+    const target = req.mcpUploadTarget as McpUploadTarget | undefined;
+    if (target && (target.kind !== kind || target.entityId !== entityId)) {
+      throw new ForbiddenException(`Upload ticket is not valid for this ${kind}`);
     }
   }
 

@@ -31,7 +31,7 @@ function session(scopes: string[], allowWrite = true): McpSession {
   return { userId: 'u1', projectId: 'p1', scopes, allowWrite, tokenId: 't1' };
 }
 
-function makeApp(s: McpSession) {
+function makeApp(s: McpSession, target?: { kind: 'bug' | 'task'; entityId: string }) {
   const proj = (ref: string) => (ref.includes('other') ? 'p2' : 'p1');
   const bugs = {
     findByBugKey: vi.fn(async (k: string) => (k.includes('BUG') ? { id: 'bug1', projectId: proj(k), bugKey: k } : null)),
@@ -49,6 +49,7 @@ function makeApp(s: McpSession) {
   const app = express();
   app.use((req: any, _res, next) => {
     req.mcpSession = s;
+    if (target) req.mcpUploadTarget = target;
     next();
   });
   const route = (fn: (ref: string, req: any, files: any) => Promise<unknown>) =>
@@ -216,5 +217,46 @@ describe('POST /mcp/tasks/:ref/attachments', () => {
       .attach('files', Buffer.from('alert(1)'), { filename: 'x.js', contentType: 'text/plain' });
     expect(res.status).toBe(400);
     expect(attachments.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('upload ticket target (req.mcpUploadTarget)', () => {
+  const post = (app: any, url: string) =>
+    request(app).post(url).attach('files', png, { filename: 'shot.png', contentType: 'image/png' });
+
+  it('ticket for this bug → 201', async () => {
+    const { app, bugAttachments } = makeApp(session(['bugs:attach']), { kind: 'bug', entityId: 'bug1' });
+    const res = await post(app, '/mcp/bugs/AXC-BUG-1/attachments');
+    expect(res.status).toBe(201);
+    expect(bugAttachments.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('ticket for another bug → 403, nothing stored, temp dir empty', async () => {
+    const { app, bugAttachments } = makeApp(session(['bugs:attach']), { kind: 'bug', entityId: 'bug-other' });
+    const res = await post(app, '/mcp/bugs/AXC-BUG-1/attachments');
+    expect(res.status).toBe(403);
+    expect(res.body.message).toMatch(/not valid for this bug/);
+    expect(bugAttachments.create).not.toHaveBeenCalled();
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it('task ticket on the bug route (same id) → 403', async () => {
+    const { app, bugAttachments } = makeApp(session(['bugs:attach', 'tasks:attach']), { kind: 'task', entityId: 'bug1' });
+    const res = await post(app, '/mcp/bugs/AXC-BUG-1/attachments');
+    expect(res.status).toBe(403);
+    expect(bugAttachments.create).not.toHaveBeenCalled();
+  });
+
+  it('ticket for this task → 201; for another task → 403', async () => {
+    const ok = makeApp(session(['tasks:attach']), { kind: 'task', entityId: 'task1' });
+    expect((await post(ok.app, '/mcp/tasks/AXC-1/attachments')).status).toBe(201);
+    const bad = makeApp(session(['tasks:attach']), { kind: 'task', entityId: 'task9' });
+    expect((await post(bad.app, '/mcp/tasks/AXC-1/attachments')).status).toBe(403);
+    expect(bad.attachments.create).not.toHaveBeenCalled();
+  });
+
+  it('ticket does not bypass the scope check', async () => {
+    const { app } = makeApp(session(['bugs:create']), { kind: 'bug', entityId: 'bug1' });
+    expect((await post(app, '/mcp/bugs/AXC-BUG-1/attachments')).status).toBe(403);
   });
 });

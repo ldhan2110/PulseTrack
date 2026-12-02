@@ -17,6 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import type { McpSession } from './mcp-pat.guard';
+import { signUploadTicket, type UploadKind } from './mcp-upload-ticket';
 
 const TASKS_READ = 'tasks:read';
 const TASKS_WRITE = 'tasks:write';
@@ -43,15 +44,26 @@ const UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'test-executions');
 const TASK_UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'tasks');
 const BUG_UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'bugs');
 const MAX_ATTACH_BYTES = 2 * 1024 * 1024;
-// Inline (base64) evidence on create_bug/create_task is for small logs/snippets:
-// every byte costs the agent output tokens. Larger files go to uploadPath.
+// Inline (base64) evidence on create_bug/create_task is for small text/log files
+// only: every byte costs the agent output tokens, so a 20KB image takes minutes
+// and tends to be cut off. Images and other binaries go to uploadUrl.
 export const MAX_INLINE_EVIDENCE_FILES = 5;
 export const MAX_INLINE_EVIDENCE_BYTES = 200 * 1024;
 
+// Text-like types allowed as inline base64; everything else must be uploaded.
+const INLINE_TEXT_MIME = /^(text\/[\w.+-]+|application\/(json|xml|x-ndjson|yaml|x-yaml|csv))$/i;
+
 const UPLOAD_HINT =
-  'To attach evidence files (screenshots, logs) of any size, POST multipart/form-data (field `files`, up to 5 files, 25MB each) ' +
-  'to the returned uploadPath on the same host as this MCP endpoint, with the same Authorization header ' +
-  '(e.g. curl -F files=@shot.png -H "Authorization: Bearer <token>" https://<host><uploadPath>).';
+  'ATTACHING FILES: never base64 a screenshot, image or other binary file into a tool call (it is very slow and large data gets cut off). ' +
+  'Upload it from disk instead: POST multipart/form-data (field `files`, up to 5 files, 25MB each) to the returned uploadUrl. ' +
+  'When the token may attach, uploadUrl already carries a short-lived upload ticket (?ticket=…, valid 10 minutes, for this one bug/task only), ' +
+  'so no Authorization header and no secret is needed: curl -sS -F "files=@shot.png" "<uploadUrl>". ' +
+  'If the ticket expired, call get_bug/get_task again for a fresh uploadUrl. ' +
+  'Only if uploadUrl has no ticket, send the same Authorization header this MCP server is configured with, read from the client config ' +
+  '(mcpServers.<this server, usually "pulsetrack">.headers.Authorization in the project .mcp.json) inside the shell command, ' +
+  'so the token is never printed. Example: ' +
+  'curl -sS -F "files=@shot.png" -H "Authorization: $(node -p "require(\'./.mcp.json\').mcpServers.pulsetrack.headers.Authorization")" "<uploadUrl>". ' +
+  'Never echo, log or paste the token itself.';
 
 const INLINE_EVIDENCE = z
   .array(
@@ -71,21 +83,60 @@ const bugUploadPath = (bug: { id: string; bugKey?: string | null }) =>
   `/api/mcp/bugs/${encodeURIComponent(bug.bugKey || bug.id)}/attachments`;
 const taskUploadPath = (task: { id: string; taskKey?: string | null }) =>
   `/api/mcp/tasks/${encodeURIComponent(task.taskKey || task.id)}/attachments`;
+// uploadPath (no ticket) is always returned. With a ticket: uploadTicket +
+// uploadTicketExpiresAt, and the ticket is appended to uploadUrl. uploadUrl
+// (absolute) only when the public base URL is known.
+const uploadRefs = (
+  baseUrl: string | undefined,
+  uploadPath: string,
+  ticket?: { ticket: string; expiresAt: Date },
+) => {
+  const refs: Record<string, unknown> = { uploadPath };
+  if (ticket) {
+    refs.uploadTicket = ticket.ticket;
+    refs.uploadTicketExpiresAt = ticket.expiresAt.toISOString();
+  }
+  if (baseUrl) {
+    refs.uploadUrl = `${baseUrl}${uploadPath}${ticket ? `?ticket=${encodeURIComponent(ticket.ticket)}` : ''}`;
+  }
+  return refs;
+};
+
+const hasScope = (session: McpSession, scope: string) => {
+  try {
+    requireScope(session, scope);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// A ticket is minted only when this token could upload with its PAT anyway.
+const uploadTicketFor = (session: McpSession, kind: UploadKind, entityId: string) =>
+  hasScope(session, kind === 'bug' ? BUGS_ATTACH : TASKS_ATTACH)
+    ? signUploadTicket({ tokenId: session.tokenId, kind, entityId })
+    : undefined;
 
 // Validates inline evidence up front (count, decoded size, deny-list) so nothing
 // is created when any file is bad.
 function decodeInlineEvidence(files: InlineEvidence[] | undefined): DecodedEvidence[] {
   if (!files?.length) return [];
   if (files.length > MAX_INLINE_EVIDENCE_FILES) {
-    throw new Error(`Too many attachments: max ${MAX_INLINE_EVIDENCE_FILES} (use uploadPath for more)`);
+    throw new Error(`Too many attachments: max ${MAX_INLINE_EVIDENCE_FILES} (upload the rest to uploadUrl)`);
   }
   return files.map((f) => {
     const filename = safeBasename(f.filename);
     assertAllowedEvidence(filename, f.mimeType);
+    if (!INLINE_TEXT_MIME.test(f.mimeType.split(';')[0].trim())) {
+      throw new Error(
+        `Inline attachments are for small text/log files only; ${filename} (${f.mimeType}) must be uploaded from disk. ` +
+          'Call this tool again without it, then POST the file to the returned uploadUrl (see the tool description).',
+      );
+    }
     const buf = Buffer.from(f.dataBase64, 'base64');
     if (buf.length > MAX_INLINE_EVIDENCE_BYTES) {
       throw new Error(
-        `Attachment ${filename} exceeds the 200KB inline limit (${buf.length} bytes); upload it via uploadPath instead`,
+        `Attachment ${filename} exceeds the 200KB inline limit (${buf.length} bytes); upload it to uploadUrl instead`,
       );
     }
     return { filename, mimeType: f.mimeType, buf };
@@ -201,12 +252,14 @@ export class McpServerService {
     return { attachments, attachmentErrors };
   }
 
-  build(session: McpSession): McpServer {
+  // baseUrl: public origin of this API (e.g. https://careone.example.com), used to
+  // return an absolute uploadUrl.
+  build(session: McpSession, baseUrl?: string): McpServer {
     const server = new McpServer(
       { name: 'pulsetrack', version: '1.0.0' },
       { capabilities: { tools: {} } },
     );
-    for (const tool of this.tools(session)) {
+    for (const tool of this.tools(session, baseUrl)) {
       server.registerTool(
         tool.name,
         { description: tool.description, inputSchema: tool.inputSchema },
@@ -297,7 +350,7 @@ export class McpServerService {
     return match.id;
   }
 
-  tools(session: McpSession): McpToolDef[] {
+  tools(session: McpSession, baseUrl?: string): McpToolDef[] {
     return [
       // ---- tasks: read ----
       {
@@ -311,7 +364,7 @@ export class McpServerService {
       },
       {
         name: 'get_task',
-        description: 'Get one task by id. The result includes uploadPath. ' + UPLOAD_HINT,
+        description: 'Get one task by id. The result includes uploadUrl. ' + UPLOAD_HINT,
         inputSchema: { id: z.string() },
         handler: async ({ id }) => {
           requireScope(session, TASKS_READ);
@@ -320,7 +373,7 @@ export class McpServerService {
           if (!task || task.projectId !== session.projectId) {
             throw new Error('Task not found');
           }
-          return json({ ...task, uploadPath: taskUploadPath(task) });
+          return json({ ...task, ...uploadRefs(baseUrl, taskUploadPath(task), uploadTicketFor(session, 'task', task.id)) });
         },
       },
       {
@@ -368,12 +421,12 @@ export class McpServerService {
       },
       {
         name: 'get_bug',
-        description: 'Get one bug by id or bugKey (e.g. AXC-BUG-1). Provide exactly one. The result includes uploadPath. ' + UPLOAD_HINT,
+        description: 'Get one bug by id or bugKey (e.g. AXC-BUG-1). Provide exactly one. The result includes uploadUrl. ' + UPLOAD_HINT,
         inputSchema: { id: z.string().optional(), bugKey: z.string().optional() },
         handler: async ({ id, bugKey }) => {
           requireScope(session, BUGS_READ);
           const bug = await this.resolveBug(session, id, bugKey);
-          return json({ ...bug, uploadPath: bugUploadPath(bug) });
+          return json({ ...bug, ...uploadRefs(baseUrl, bugUploadPath(bug), uploadTicketFor(session, 'bug', bug.id)) });
         },
       },
       {
@@ -406,8 +459,8 @@ export class McpServerService {
         name: 'create_bug',
         description:
           'Report a bug in this project. assigneeId/ownerId must be project members (see list_project_members). ' +
-          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the bugs:attach scope) is for small logs/text only; ' +
-          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadPath. ' + UPLOAD_HINT,
+          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the bugs:attach scope) accepts small text/log files only (text/*, JSON, XML, YAML, CSV; images and binaries are refused); ' +
+          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadUrl. ' + UPLOAD_HINT,
         inputSchema: {
           title: z.string().min(3).max(200),
           severity: BUG_SEVERITY,
@@ -430,7 +483,7 @@ export class McpServerService {
           if (dto.assigneeId) await this.assertMember(session, dto.assigneeId, 'assigneeId');
           if (dto.ownerId) await this.assertMember(session, dto.ownerId, 'ownerId');
           const bug = await this.bugs.create(session.projectId, session.userId, dto);
-          const result: Record<string, unknown> = { ...bug, uploadPath: bugUploadPath(bug) };
+          const result: Record<string, unknown> = { ...bug, ...uploadRefs(baseUrl, bugUploadPath(bug), uploadTicketFor(session, 'bug', bug.id)) };
           if (evidence.length) {
             Object.assign(
               result,
@@ -510,8 +563,8 @@ export class McpServerService {
         name: 'create_task',
         description:
           'Create a task in this project. Requires taskTypeId; pass parentId to create a sub-task. ' +
-          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the tasks:attach scope) is for small logs/text only; ' +
-          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadPath. ' + UPLOAD_HINT,
+          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the tasks:attach scope) accepts small text/log files only (text/*, JSON, XML, YAML, CSV; images and binaries are refused); ' +
+          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadUrl. ' + UPLOAD_HINT,
         inputSchema: {
           title: z.string().min(3).max(200),
           taskTypeId: z.string(),
@@ -536,7 +589,7 @@ export class McpServerService {
           if (attachments?.length) requireScope(session, TASKS_ATTACH);
           const evidence = decodeInlineEvidence(attachments);
           const task = await this.tasks.create(session.projectId, session.userId, dto);
-          const result: Record<string, unknown> = { ...task, uploadPath: taskUploadPath(task) };
+          const result: Record<string, unknown> = { ...task, ...uploadRefs(baseUrl, taskUploadPath(task), uploadTicketFor(session, 'task', task.id)) };
           if (evidence.length) {
             Object.assign(
               result,

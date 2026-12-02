@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { McpServerService, toCommentHtml } from './mcp-server.service';
 import type { McpSession } from './mcp-pat.guard';
+import { publicBaseUrl } from './mcp.controller';
+import { verifyUploadTicket } from './mcp-upload-ticket';
 
 function session(scopes: string[], allowWrite = true): McpSession {
   return { userId: 'u1', projectId: 'p1', scopes, allowWrite, tokenId: 't1' };
@@ -657,5 +659,118 @@ describe('MCP evidence attachments', () => {
     expect(bug.uploadPath).toBe('/api/mcp/bugs/AXC-BUG-1/attachments');
     const task = JSON.parse((await tool(svc, session(['tasks:read']), 'get_task').handler({ id: 'task1' })).content[0].text);
     expect(task.uploadPath).toBe('/api/mcp/tasks/task1/attachments');
+  });
+});
+
+describe('MCP steers agents to uploadUrl instead of base64 images', () => {
+  const b64 = (s: string) => Buffer.from(s).toString('base64');
+
+  it('create_bug rejects an inline image before creating anything, pointing to uploadUrl', async () => {
+    const { svc, bugs, bugAttachments } = makeServices();
+    await expect(
+      tool(svc, session(['bugs:create', 'bugs:attach']), 'create_bug').handler({
+        title: 'Crash', severity: 'HIGH',
+        attachments: [{ filename: 'shot.jpg', mimeType: 'image/jpeg', dataBase64: b64('\xff\xd8\xff') }],
+      }),
+    ).rejects.toThrow(/text\/log files only.*uploadUrl/s);
+    expect(bugs.create).not.toHaveBeenCalled();
+    expect(bugAttachments.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['text/plain', 'text/csv', 'application/json', 'application/x-ndjson', 'text/plain; charset=utf-8'])(
+    'create_task accepts inline %s',
+    async (mimeType) => {
+      const { svc, attachments } = makeServices();
+      await tool(svc, session(['tasks:write', 'tasks:attach']), 'create_task').handler({
+        title: 'Hello', taskTypeId: 'tt1', attachments: [{ filename: 'out.txt', mimeType, dataBase64: b64('ok') }],
+      });
+      expect(attachments.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('create_task rejects an inline PDF', async () => {
+    const { svc, attachments } = makeServices();
+    await expect(
+      tool(svc, session(['tasks:write', 'tasks:attach']), 'create_task').handler({
+        title: 'Hello', taskTypeId: 'tt1', attachments: [{ filename: 'a.pdf', mimeType: 'application/pdf', dataBase64: b64('%PDF') }],
+      }),
+    ).rejects.toThrow(/uploadUrl/);
+    expect(attachments.create).not.toHaveBeenCalled();
+  });
+
+  it('results carry an absolute uploadUrl when the base URL is known', async () => {
+    const { svc } = makeServices();
+    const base = 'https://careone.example.com';
+    const created = JSON.parse((await svc.tools(session(['bugs:create']), base).find((t) => t.name === 'create_bug')!
+      .handler({ title: 'Crash', severity: 'LOW' })).content[0].text);
+    expect(created.uploadUrl).toBe(`${base}/api/mcp/bugs/bugnew/attachments`);
+    const bug = JSON.parse((await svc.tools(session(['bugs:read']), base).find((t) => t.name === 'get_bug')!
+      .handler({ bugKey: 'AXC-BUG-1' })).content[0].text);
+    expect(bug.uploadUrl).toBe(`${base}/api/mcp/bugs/AXC-BUG-1/attachments`);
+    const task = JSON.parse((await svc.tools(session(['tasks:read']), base).find((t) => t.name === 'get_task')!
+      .handler({ id: 'task1' })).content[0].text);
+    expect(task.uploadUrl).toBe(`${base}/api/mcp/tasks/task1/attachments`);
+  });
+
+  it('with the attach scope + write consent, uploadUrl carries a ticket bound to this token and entity', async () => {
+    const { svc, bugs } = makeServices();
+    const base = 'https://careone.example.com';
+    bugs.create.mockImplementationOnce(async (projectId: string, reporterId: string, dto: any) => ({
+      id: 'bugnew', bugKey: 'AXC-BUG-9', projectId, reporterId, ...dto,
+    }));
+    const created = JSON.parse((await svc.tools(session(['bugs:create', 'bugs:attach']), base).find((t) => t.name === 'create_bug')!
+      .handler({ title: 'Crash', severity: 'LOW' })).content[0].text);
+    expect(created.uploadPath).toBe('/api/mcp/bugs/AXC-BUG-9/attachments');
+    expect(created.uploadUrl).toBe(`${base}/api/mcp/bugs/AXC-BUG-9/attachments?ticket=${created.uploadTicket}`);
+    expect(verifyUploadTicket(created.uploadTicket)).toMatchObject({ tokenId: 't1', kind: 'bug', entityId: 'bugnew' });
+    expect(new Date(created.uploadTicketExpiresAt).getTime()).toBeGreaterThan(Date.now());
+
+    const task = JSON.parse((await svc.tools(session(['tasks:read', 'tasks:attach']), base).find((t) => t.name === 'get_task')!
+      .handler({ id: 'task1' })).content[0].text);
+    expect(verifyUploadTicket(task.uploadTicket)).toMatchObject({ kind: 'task', entityId: 'task1' });
+    expect(task.uploadUrl).toContain('?ticket=');
+  });
+
+  it('no ticket without the attach scope or without write consent', async () => {
+    const { svc } = makeServices();
+    const noScope = JSON.parse((await tool(svc, session(['bugs:read']), 'get_bug').handler({ bugKey: 'AXC-BUG-1' })).content[0].text);
+    expect(noScope.uploadTicket).toBeUndefined();
+    const noConsent = JSON.parse((await tool(svc, session(['bugs:read', 'bugs:attach'], false), 'get_bug').handler({ bugKey: 'AXC-BUG-1' })).content[0].text);
+    expect(noConsent.uploadTicket).toBeUndefined();
+    const wrongKind = JSON.parse((await tool(svc, session(['bugs:read', 'tasks:attach']), 'get_bug').handler({ bugKey: 'AXC-BUG-1' })).content[0].text);
+    expect(wrongKind.uploadTicket).toBeUndefined();
+  });
+
+  it('create/get tool descriptions tell the agent to upload from disk with the .mcp.json header', () => {
+    const { svc } = makeServices();
+    for (const name of ['create_bug', 'create_task', 'get_bug', 'get_task']) {
+      const d = tool(svc, session([]), name).description;
+      expect(d).toMatch(/never base64 a screenshot/);
+      expect(d).toContain('uploadUrl');
+      expect(d).toContain(".mcp.json').mcpServers.pulsetrack.headers.Authorization");
+      expect(d).toMatch(/never printed/);
+    }
+  });
+});
+
+describe('publicBaseUrl', () => {
+  const req = (headers: Record<string, string>, protocol = 'http') => ({ headers, protocol }) as any;
+  afterEach(() => {
+    delete process.env.MCP_PUBLIC_URL;
+  });
+
+  it('uses MCP_PUBLIC_URL when set (trailing slash trimmed)', () => {
+    process.env.MCP_PUBLIC_URL = 'https://careone.example.com/';
+    expect(publicBaseUrl(req({ host: 'localhost:3000' }))).toBe('https://careone.example.com');
+  });
+
+  it('prefers proxy headers over Host', () => {
+    expect(publicBaseUrl(req({ host: 'api:3000', 'x-forwarded-host': 'careone.example.com', 'x-forwarded-proto': 'https, http' })))
+      .toBe('https://careone.example.com');
+  });
+
+  it('falls back to Host + request protocol, or undefined without a host', () => {
+    expect(publicBaseUrl(req({ host: 'localhost:3000' }))).toBe('http://localhost:3000');
+    expect(publicBaseUrl(req({}))).toBeUndefined();
   });
 });

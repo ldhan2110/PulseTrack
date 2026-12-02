@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken } from './mcp-token.service';
+import { verifyUploadTicket, type UploadKind } from './mcp-upload-ticket';
 
 export interface McpSession {
   userId: string;
@@ -9,6 +10,23 @@ export interface McpSession {
   allowWrite: boolean;
   tokenId: string;
 }
+
+// Set on upload requests authorized by an upload ticket instead of the PAT:
+// the one bug/task the ticket was minted for.
+export interface McpUploadTarget {
+  kind: UploadKind;
+  entityId: string;
+}
+
+type TokenRow = {
+  id: string;
+  userId: string;
+  projectId: string;
+  scopes: string[];
+  allowWrite: boolean;
+  revokedAt: Date | null;
+  expiresAt: Date | null;
+};
 
 // Trust boundary for /mcp. External agents have no Keycloak JWT, so this guard —
 // not JwtAuthGuard — authenticates the request via the PAT. Resolves the token,
@@ -27,6 +45,14 @@ export class McpPatGuard implements CanActivate {
     const token = await this.prisma.mcpToken.findUnique({
       where: { tokenHash: hashToken(raw) },
     });
+    req.mcpSession = await this.sessionFor(token);
+    return true;
+  }
+
+  // Validates a token row (revoked/expired/membership), stamps lastUsedAt and
+  // returns the session. Shared with McpUploadGuard so a ticket is only as good
+  // as the PAT that minted it.
+  async sessionFor(token: TokenRow | null): Promise<McpSession> {
     if (!token) throw new UnauthorizedException('Invalid MCP token');
     if (token.revokedAt) throw new UnauthorizedException('MCP token revoked');
     if (token.expiresAt && token.expiresAt.getTime() < Date.now()) {
@@ -44,15 +70,13 @@ export class McpPatGuard implements CanActivate {
       data: { lastUsedAt: new Date() },
     });
 
-    const session: McpSession = {
+    return {
       userId: token.userId,
       projectId: token.projectId,
       scopes: token.scopes,
       allowWrite: token.allowWrite,
       tokenId: token.id,
     };
-    req.mcpSession = session;
-    return true;
   }
 
   private extractBearer(header?: string): string | null {
@@ -60,5 +84,32 @@ export class McpPatGuard implements CanActivate {
     const [scheme, value] = header.split(' ');
     if (scheme?.toLowerCase() !== 'bearer' || !value) return null;
     return value.trim();
+  }
+}
+
+// Guard for the evidence upload routes only (never the JSON-RPC /mcp endpoint):
+// accepts the PAT as usual, or a `?ticket=` upload ticket from a tool result.
+// A ticket session also carries req.mcpUploadTarget, which the controller
+// checks against the bug/task being uploaded to.
+@Injectable()
+export class McpUploadGuard implements CanActivate {
+  constructor(
+    private prisma: PrismaService,
+    private pat: McpPatGuard,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest();
+    if (req.headers?.authorization) return this.pat.canActivate(context);
+
+    const ticket = typeof req.query?.ticket === 'string' ? req.query.ticket : undefined;
+    if (!ticket) throw new UnauthorizedException('Missing MCP token or upload ticket');
+    const t = verifyUploadTicket(ticket);
+    if (!t) throw new UnauthorizedException('Invalid or expired upload ticket');
+
+    const token = await this.prisma.mcpToken.findUnique({ where: { id: t.tokenId } });
+    req.mcpSession = await this.pat.sessionFor(token);
+    req.mcpUploadTarget = { kind: t.kind, entityId: t.entityId } satisfies McpUploadTarget;
+    return true;
   }
 }
