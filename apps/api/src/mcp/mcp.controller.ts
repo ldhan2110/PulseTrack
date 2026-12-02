@@ -16,7 +16,7 @@ export class McpController {
   @All()
   async handle(@Req() req: Request, @Res() res: Response) {
     const session = (req as any).mcpSession as McpSession;
-    const server = this.servers.build(session);
+    const server = this.servers.build(session, publicBaseUrl(req));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
     res.on('close', () => {
@@ -27,4 +27,18 @@ export class McpController {
     await server.connect(transport);
     await transport.handleRequest(req, res, (req as any).body);
   }
+}
+
+// Public origin of this API, used to hand agents an absolute uploadUrl.
+// MCP_PUBLIC_URL (e.g. https://careone.example.com) wins; otherwise it is taken
+// from the proxy headers / Host of this request.
+export function publicBaseUrl(req: Pick<Request, 'headers' | 'protocol'>): string | undefined {
+  const fixed = process.env.MCP_PUBLIC_URL?.trim().replace(/\/+$/, '');
+  if (fixed) return fixed;
+  const first = (v: string | string[] | undefined) =>
+    (Array.isArray(v) ? v[0] : v)?.split(',')[0].trim() || undefined;
+  const host = first(req.headers['x-forwarded-host']) ?? first(req.headers.host);
+  if (!host) return undefined;
+  const proto = first(req.headers['x-forwarded-proto']) ?? req.protocol ?? 'http';
+  return `${proto}://${host}`;
 }

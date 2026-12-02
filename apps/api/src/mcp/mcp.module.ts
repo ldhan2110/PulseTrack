@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { McpTokenController } from './mcp-token.controller';
 import { McpTokenService } from './mcp-token.service';
 import { McpController } from './mcp.controller';
-import { McpPatGuard } from './mcp-pat.guard';
+import { McpPatGuard, McpUploadGuard } from './mcp-pat.guard';
 import { McpServerService } from './mcp-server.service';
 import { TasksModule } from '../tasks/tasks.module';
 import { BugsModule } from '../bugs/bugs.module';
@@ -19,7 +19,7 @@ import { McpUploadController } from './mcp-upload.controller';
 @Module({
   imports: [TasksModule, BugsModule, TestCasesModule, TimeLogsModule, TestModulesModule, ProjectsModule, TestExecutionsModule, AttachmentsModule, CommentsModule, BugAttachmentsModule],
   controllers: [McpTokenController, McpUploadController, McpController],
-  providers: [McpTokenService, McpPatGuard, McpServerService],
+  providers: [McpTokenService, McpPatGuard, McpUploadGuard, McpServerService],
   exports: [McpTokenService],
 })
 export class McpModule {}
