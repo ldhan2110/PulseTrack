@@ -1,4 +1,6 @@
 import { vi } from 'vitest';
+import * as fs from 'fs';
+import * as path from 'path';
 import { McpServerService, toCommentHtml } from './mcp-server.service';
 import type { McpSession } from './mcp-pat.guard';
 
@@ -117,11 +119,18 @@ function makeServices() {
           : null,
     },
   };
+  const attachments = {
+    create: vi.fn(async (taskId: string, uploaderId: string, file: any) => ({ id: `tatt-${file.filename}`, taskId, uploaderId })),
+  };
+  const bugAttachments = {
+    create: vi.fn(async (bugId: string, uploaderId: string, file: any) => ({ id: `batt-${file.filename}`, bugId, uploaderId })),
+  };
   const svc = new McpServerService(
     tasks as any, bugs as any, testCases as any, timeLogs as any, testModules as any,
-    {} as any, testExecutions as any, {} as any, prisma as any, comments as any,
+    {} as any, testExecutions as any, attachments as any, prisma as any, comments as any,
+    bugAttachments as any,
   );
-  return { svc, tasks, bugs, timeLogs, testExecutions, comments };
+  return { svc, tasks, bugs, timeLogs, testExecutions, comments, attachments, bugAttachments };
 }
 
 const ALL_SCOPES = ['tasks:read', 'bugs:read', 'bugs:create', 'bugs:write', 'tasks:write', 'tasks:logtime', 'testcases:read', 'testcases:write', 'testexec:read', 'testexec:write'];
@@ -510,5 +519,143 @@ describe('MCP write consent gate', () => {
     await expect(
       tool(svc, session(['tasks:read'], false), 'create_task').handler({ title: 'Hello', taskTypeId: 'tt1' }),
     ).rejects.toThrow(/scope: tasks:write/);
+  });
+});
+
+describe('MCP evidence attachments', () => {
+  const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
+  const log = (name = 'run.log') => ({ filename: name, mimeType: 'text/plain', dataBase64: b64('boom\n') });
+  // Fake ids the create fakes return; their upload dirs are removed afterwards.
+  const testDirs = [
+    path.join(process.cwd(), 'uploads', 'bugs', 'bugnew'),
+    path.join(process.cwd(), 'uploads', 'tasks', 'new'),
+    path.join(process.cwd(), 'uploads', 'tasks', 'task1'),
+  ];
+  afterAll(() => testDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+
+  it('create_bug with 2 small files stores both via BugAttachmentsService and returns uploadPath', async () => {
+    const { svc, bugs, bugAttachments } = makeServices();
+    bugs.create.mockImplementationOnce(async (projectId: string, reporterId: string, dto: any) => ({
+      id: 'bugnew', bugKey: 'AXC-BUG-9', projectId, reporterId, ...dto,
+    }));
+    const res = await tool(svc, session(['bugs:create', 'bugs:attach']), 'create_bug').handler({
+      title: 'Crash', severity: 'HIGH', attachments: [log('a.log'), log('b.txt')],
+    });
+    const out = JSON.parse(res.content[0].text);
+    expect(bugAttachments.create).toHaveBeenCalledTimes(2);
+    expect(bugAttachments.create.mock.calls[0][0]).toBe('bugnew');
+    expect(bugAttachments.create.mock.calls[0][1]).toBe('u1');
+    expect(bugAttachments.create.mock.calls[0][2]).toMatchObject({ originalname: 'a.log', mimetype: 'text/plain', size: 5 });
+    expect(out.uploadPath).toBe('/api/mcp/bugs/AXC-BUG-9/attachments');
+    expect(out.attachments.map((a: any) => a.filename)).toEqual(['a.log', 'b.txt']);
+    expect(out.attachmentErrors).toEqual([]);
+    // attachments are not passed through to BugsService.create
+    expect(bugs.create.mock.calls[0][2].attachments).toBeUndefined();
+    // the stored file exists in the web upload layout
+    const stored = bugAttachments.create.mock.calls[0][2].filename;
+    expect(fs.existsSync(path.join(process.cwd(), 'uploads', 'bugs', 'bugnew', stored))).toBe(true);
+  });
+
+  it('create_bug without attachments still returns uploadPath (falls back to id)', async () => {
+    const { svc } = makeServices();
+    const res = await tool(svc, session(['bugs:create']), 'create_bug').handler({ title: 'Crash', severity: 'LOW' });
+    const out = JSON.parse(res.content[0].text);
+    expect(out.uploadPath).toBe('/api/mcp/bugs/bugnew/attachments');
+    expect(out.attachments).toBeUndefined();
+  });
+
+  it.each([
+    ['a file over 200KB', [{ filename: 'big.log', mimeType: 'text/plain', dataBase64: b64(Buffer.alloc(200 * 1024 + 1)) }], /200KB/],
+    ['6 files', Array.from({ length: 6 }, (_, i) => log(`f${i}.log`)), /max 5/],
+    ['an .svg file', [{ filename: 'x.svg', mimeType: 'image/png', dataBase64: b64('<svg/>') }], /not allowed/],
+    ['a text/html file', [{ filename: 'x.txt', mimeType: 'text/html', dataBase64: b64('<p>') }], /not allowed/],
+  ])('create_bug rejects %s before creating anything', async (_label, attachments, err) => {
+    const { svc, bugs, bugAttachments } = makeServices();
+    await expect(
+      tool(svc, session(['bugs:create', 'bugs:attach']), 'create_bug').handler({ title: 'Crash', severity: 'HIGH', attachments }),
+    ).rejects.toThrow(err);
+    expect(bugs.create).not.toHaveBeenCalled();
+    expect(bugAttachments.create).not.toHaveBeenCalled();
+  });
+
+  it('inline attachments schema caps the list at 5', () => {
+    const { svc } = makeServices();
+    const schema = tool(svc, session(['bugs:create']), 'create_bug').inputSchema.attachments as any;
+    expect(schema.safeParse(Array.from({ length: 6 }, (_, i) => log(`f${i}.log`))).success).toBe(false);
+    expect(schema.safeParse([log()]).success).toBe(true);
+  });
+
+  it('create_bug with attachments but without bugs:attach → scope error, nothing created', async () => {
+    const { svc, bugs } = makeServices();
+    await expect(
+      tool(svc, session(['bugs:create']), 'create_bug').handler({ title: 'Crash', severity: 'HIGH', attachments: [log()] }),
+    ).rejects.toThrow(/scope: bugs:attach/);
+    expect(bugs.create).not.toHaveBeenCalled();
+  });
+
+  it('create_task with attachments but without tasks:attach → scope error, nothing created', async () => {
+    const { svc, tasks } = makeServices();
+    let created = false;
+    tasks.create = async (...args: any[]) => {
+      created = true;
+      return { id: 'new', projectId: args[0], userId: args[1] };
+    };
+    await expect(
+      tool(svc, session(['tasks:write']), 'create_task').handler({ title: 'Hello', taskTypeId: 'tt1', attachments: [log()] }),
+    ).rejects.toThrow(/scope: tasks:attach/);
+    expect(created).toBe(false);
+  });
+
+  it('create_task with attachments stores them via AttachmentsService and returns uploadPath', async () => {
+    const { svc, attachments } = makeServices();
+    const res = await tool(svc, session(['tasks:write', 'tasks:attach']), 'create_task').handler({
+      title: 'Hello', taskTypeId: 'tt1', attachments: [log()],
+    });
+    const out = JSON.parse(res.content[0].text);
+    expect(attachments.create).toHaveBeenCalledTimes(1);
+    expect(attachments.create.mock.calls[0][0]).toBe('new');
+    expect(out.uploadPath).toBe('/api/mcp/tasks/new/attachments');
+    expect(out.attachments).toHaveLength(1);
+  });
+
+  it('insert throws → the written file is removed and reported in attachmentErrors; bug is kept', async () => {
+    const { svc, bugAttachments } = makeServices();
+    let stored = '';
+    bugAttachments.create.mockImplementationOnce(async (_bugId: string, _u: string, file: any) => {
+      stored = path.join(process.cwd(), 'uploads', 'bugs', 'bugnew', file.filename);
+      expect(fs.existsSync(stored)).toBe(true);
+      throw new Error('db down');
+    });
+    const res = await tool(svc, session(['bugs:create', 'bugs:attach']), 'create_bug').handler({
+      title: 'Crash', severity: 'HIGH', attachments: [log('a.log'), log('b.log')],
+    });
+    const out = JSON.parse(res.content[0].text);
+    expect(out.id).toBe('bugnew');
+    expect(stored).not.toBe('');
+    expect(fs.existsSync(stored)).toBe(false);
+    expect(out.attachmentErrors).toEqual([{ filename: 'a.log', error: 'db down' }]);
+    expect(out.attachments.map((a: any) => a.filename)).toEqual(['b.log']);
+  });
+
+  it('attach_task_file removes the written file when the insert throws (contract unchanged)', async () => {
+    const { svc, attachments } = makeServices();
+    let stored = '';
+    attachments.create.mockImplementationOnce(async (_taskId: string, _u: string, file: any) => {
+      stored = path.join(process.cwd(), 'uploads', 'tasks', 'task1', file.filename);
+      throw new Error('db down');
+    });
+    await expect(
+      tool(svc, session(['tasks:attach']), 'attach_task_file').handler({ taskKey: 'AXC-1', filename: 'spec.md', mimeType: 'text/markdown', dataBase64: b64('# hi') }),
+    ).rejects.toThrow('db down');
+    expect(stored).not.toBe('');
+    expect(fs.existsSync(stored)).toBe(false);
+  });
+
+  it('get_bug and get_task include uploadPath', async () => {
+    const { svc } = makeServices();
+    const bug = JSON.parse((await tool(svc, session(['bugs:read']), 'get_bug').handler({ bugKey: 'AXC-BUG-1' })).content[0].text);
+    expect(bug.uploadPath).toBe('/api/mcp/bugs/AXC-BUG-1/attachments');
+    const task = JSON.parse((await tool(svc, session(['tasks:read']), 'get_task').handler({ id: 'task1' })).content[0].text);
+    expect(task.uploadPath).toBe('/api/mcp/tasks/task1/attachments');
   });
 });

@@ -5,6 +5,7 @@ export const MCP_SCOPES = [
   'bugs:read',
   'bugs:create',
   'bugs:write',
+  'bugs:attach',
   'tasks:write',
   'tasks:logtime',
   'tasks:attach',

@@ -13,10 +13,12 @@ import { ProjectsModule } from '../projects/projects.module';
 import { TestExecutionsModule } from '../test-executions/test-executions.module';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { CommentsModule } from '../comments/comments.module';
+import { BugAttachmentsModule } from '../bug-attachments/bug-attachments.module';
+import { McpUploadController } from './mcp-upload.controller';
 
 @Module({
-  imports: [TasksModule, BugsModule, TestCasesModule, TimeLogsModule, TestModulesModule, ProjectsModule, TestExecutionsModule, AttachmentsModule, CommentsModule],
-  controllers: [McpTokenController, McpController],
+  imports: [TasksModule, BugsModule, TestCasesModule, TimeLogsModule, TestModulesModule, ProjectsModule, TestExecutionsModule, AttachmentsModule, CommentsModule, BugAttachmentsModule],
+  controllers: [McpTokenController, McpUploadController, McpController],
   providers: [McpTokenService, McpPatGuard, McpServerService],
   exports: [McpTokenService],
 })

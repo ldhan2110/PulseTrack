@@ -36,7 +36,8 @@ import { useWorkflow, useSaveWorkflow } from '@/hooks/useWorkflow';
 import { useMembers } from '@/hooks/useMembers';
 import { StatusNode, type StatusNodeData } from './StatusNode';
 import { AssigneeRulePanel } from './AssigneeRulePanel';
-import type { WorkflowStatus, SaveWorkflowPayload, AutoDateField, AutoDateAction } from '@/lib/types';
+import type { SaveWorkflowPayload, AutoDateField, AutoDateAction } from '@/lib/types';
+import { buildNodes, buildEdges } from './workflowGraph';
 
 const nodeTypes = { statusNode: StatusNode };
 
@@ -66,30 +67,6 @@ const EMPTY_FORM: StatusFormData = {
   autoDateField: null,
   autoDateAction: null,
 };
-
-function statusToNode(
-  status: WorkflowStatus,
-  position: { x: number; y: number },
-  callbacks: { onEdit: (id: string) => void; onDelete: (id: string) => void },
-  canManage: boolean,
-): Node {
-  return {
-    id: status.id ?? status.key,
-    type: 'statusNode',
-    position,
-    data: {
-      name: status.name,
-      color: status.color,
-      key: status.key,
-      isDefault: status.isDefault,
-      isClosed: status.isClosed,
-      statusId: status.id ?? null,
-      onEdit: callbacks.onEdit,
-      onDelete: callbacks.onDelete,
-      canManage,
-    } satisfies StatusNodeData,
-  };
-}
 
 interface WorkflowEditorProps {
   projectId: string;
@@ -145,21 +122,8 @@ export function WorkflowEditor({ projectId, canManage, kind = 'TASK' }: Workflow
   // cache before the refetch lands, dropping the just-saved changes.)
   useEffect(() => {
     if (!workflow) return;
-    const layout = (workflow.layout ?? {}) as Record<string, { x: number; y: number }>;
-    const callbacks = { onEdit: handleEdit, onDelete: handleDelete };
-
-    const initialNodes = workflow.statuses.map((s, i) => {
-      const pos = layout[s.key] ?? { x: i * 220, y: 100 };
-      return statusToNode(s, pos, callbacks, canManage);
-    });
-
-    const initialEdges: Edge[] = workflow.transitions.map((t) => ({
-      id: `${t.fromStatusId}-${t.toStatusId}`,
-      source: t.fromStatusId,
-      target: t.toStatusId,
-      markerEnd: { type: MarkerType.ArrowClosed },
-      style: { strokeWidth: 2 },
-    }));
+    const initialNodes = buildNodes(workflow, { onEdit: handleEdit, onDelete: handleDelete, canManage });
+    const initialEdges = buildEdges(workflow);
 
     const statusById = Object.fromEntries(workflow.statuses.map((s) => [s.id, s]));
     const rules: Record<string, string[]> = {};
