@@ -10,6 +10,8 @@ import { ProjectsService } from '../projects/projects.service';
 import { TestExecutionsService } from '../test-executions/test-executions.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { CommentsService } from '../comments/comments.service';
+import { BugAttachmentsService } from '../bug-attachments/bug-attachments.service';
+import { assertAllowedEvidence, safeBasename } from '../common/upload/evidence-file';
 import { PrismaService } from '../prisma/prisma.service';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -23,13 +25,14 @@ const TASKS_ATTACH = 'tasks:attach';
 const BUGS_READ = 'bugs:read';
 const BUGS_CREATE = 'bugs:create';
 const BUGS_WRITE = 'bugs:write';
+const BUGS_ATTACH = 'bugs:attach';
 const TESTCASES_READ = 'testcases:read';
 const TESTCASES_WRITE = 'testcases:write';
 const EXEC_READ = 'testexec:read';
 const EXEC_WRITE = 'testexec:write';
 
 // Scopes that mutate data as the token owner — gated behind per-token write consent.
-const WRITE_SCOPES = new Set([TASKS_WRITE, TASKS_LOGTIME, TASKS_ATTACH, BUGS_CREATE, BUGS_WRITE, TESTCASES_WRITE, EXEC_WRITE]);
+export const WRITE_SCOPES = new Set([TASKS_WRITE, TASKS_LOGTIME, TASKS_ATTACH, BUGS_CREATE, BUGS_WRITE, BUGS_ATTACH, TESTCASES_WRITE, EXEC_WRITE]);
 
 const PRIORITY = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'BLOCKER']);
 const BUG_SEVERITY = z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
@@ -38,7 +41,56 @@ const RESULT_STATUS = z.enum(['NOT_RUN', 'IN_PROGRESS', 'PASS', 'FAIL', 'BLOCKED
 
 const UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'test-executions');
 const TASK_UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'tasks');
+const BUG_UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'bugs');
 const MAX_ATTACH_BYTES = 2 * 1024 * 1024;
+// Inline (base64) evidence on create_bug/create_task is for small logs/snippets:
+// every byte costs the agent output tokens. Larger files go to uploadPath.
+export const MAX_INLINE_EVIDENCE_FILES = 5;
+export const MAX_INLINE_EVIDENCE_BYTES = 200 * 1024;
+
+const UPLOAD_HINT =
+  'To attach evidence files (screenshots, logs) of any size, POST multipart/form-data (field `files`, up to 5 files, 25MB each) ' +
+  'to the returned uploadPath on the same host as this MCP endpoint, with the same Authorization header ' +
+  '(e.g. curl -F files=@shot.png -H "Authorization: Bearer <token>" https://<host><uploadPath>).';
+
+const INLINE_EVIDENCE = z
+  .array(
+    z.object({
+      filename: z.string().min(1).max(255),
+      mimeType: z.string().min(1).max(255),
+      dataBase64: z.string().min(1),
+    }),
+  )
+  .max(MAX_INLINE_EVIDENCE_FILES)
+  .optional();
+
+type InlineEvidence = { filename: string; mimeType: string; dataBase64: string };
+type DecodedEvidence = { filename: string; mimeType: string; buf: Buffer };
+
+const bugUploadPath = (bug: { id: string; bugKey?: string | null }) =>
+  `/api/mcp/bugs/${encodeURIComponent(bug.bugKey || bug.id)}/attachments`;
+const taskUploadPath = (task: { id: string; taskKey?: string | null }) =>
+  `/api/mcp/tasks/${encodeURIComponent(task.taskKey || task.id)}/attachments`;
+
+// Validates inline evidence up front (count, decoded size, deny-list) so nothing
+// is created when any file is bad.
+function decodeInlineEvidence(files: InlineEvidence[] | undefined): DecodedEvidence[] {
+  if (!files?.length) return [];
+  if (files.length > MAX_INLINE_EVIDENCE_FILES) {
+    throw new Error(`Too many attachments: max ${MAX_INLINE_EVIDENCE_FILES} (use uploadPath for more)`);
+  }
+  return files.map((f) => {
+    const filename = safeBasename(f.filename);
+    assertAllowedEvidence(filename, f.mimeType);
+    const buf = Buffer.from(f.dataBase64, 'base64');
+    if (buf.length > MAX_INLINE_EVIDENCE_BYTES) {
+      throw new Error(
+        `Attachment ${filename} exceeds the 200KB inline limit (${buf.length} bytes); upload it via uploadPath instead`,
+      );
+    }
+    return { filename, mimeType: f.mimeType, buf };
+  });
+}
 
 export interface McpToolDef {
   name: string;
@@ -47,7 +99,7 @@ export interface McpToolDef {
   handler: (args: any) => Promise<{ content: { type: 'text'; text: string }[] }>;
 }
 
-function requireScope(session: McpSession, scope: string): void {
+export function requireScope(session: McpSession, scope: string): void {
   if (!session.scopes.includes(scope)) {
     // Surfaced to the agent as an MCP tool error; no data is returned.
     throw new Error(`Missing required scope: ${scope}`);
@@ -102,7 +154,52 @@ export class McpServerService {
     private readonly attachments: AttachmentsService,
     private readonly prisma: PrismaService,
     private readonly comments: CommentsService,
+    private readonly bugAttachments: BugAttachmentsService,
   ) {}
+
+  // Writes buf under dir and records it via create(); if the DB insert throws,
+  // the written file is removed so no orphan is left on disk.
+  private async persistFile<T>(
+    dir: string,
+    file: { filename: string; mimeType: string; buf: Buffer },
+    create: (f: Express.Multer.File) => Promise<T>,
+  ): Promise<T> {
+    fs.mkdirSync(dir, { recursive: true });
+    const storedName = `${randomUUID()}${path.extname(file.filename)}`;
+    const full = path.join(dir, storedName);
+    fs.writeFileSync(full, file.buf);
+    try {
+      return await create({
+        originalname: file.filename,
+        filename: storedName,
+        mimetype: file.mimeType,
+        size: file.buf.length,
+      } as Express.Multer.File);
+    } catch (e) {
+      fs.rmSync(full, { force: true });
+      throw e;
+    }
+  }
+
+  // Stores already-validated inline evidence one by one. A failing file does not
+  // roll back the ticket; it is reported in attachmentErrors instead.
+  private async storeInlineEvidence(
+    files: DecodedEvidence[],
+    dir: string,
+    create: (f: Express.Multer.File) => Promise<{ id: string }>,
+  ) {
+    const attachments: { id: string; filename: string; size: number; mimeType: string }[] = [];
+    const attachmentErrors: { filename: string; error: string }[] = [];
+    for (const f of files) {
+      try {
+        const row = await this.persistFile(dir, f, create);
+        attachments.push({ id: row.id, filename: f.filename, size: f.buf.length, mimeType: f.mimeType });
+      } catch (e) {
+        attachmentErrors.push({ filename: f.filename, error: (e as Error).message });
+      }
+    }
+    return { attachments, attachmentErrors };
+  }
 
   build(session: McpSession): McpServer {
     const server = new McpServer(
@@ -214,7 +311,7 @@ export class McpServerService {
       },
       {
         name: 'get_task',
-        description: 'Get one task by id.',
+        description: 'Get one task by id. The result includes uploadPath. ' + UPLOAD_HINT,
         inputSchema: { id: z.string() },
         handler: async ({ id }) => {
           requireScope(session, TASKS_READ);
@@ -223,7 +320,7 @@ export class McpServerService {
           if (!task || task.projectId !== session.projectId) {
             throw new Error('Task not found');
           }
-          return json(task);
+          return json({ ...task, uploadPath: taskUploadPath(task) });
         },
       },
       {
@@ -271,11 +368,12 @@ export class McpServerService {
       },
       {
         name: 'get_bug',
-        description: 'Get one bug by id or bugKey (e.g. AXC-BUG-1). Provide exactly one.',
+        description: 'Get one bug by id or bugKey (e.g. AXC-BUG-1). Provide exactly one. The result includes uploadPath. ' + UPLOAD_HINT,
         inputSchema: { id: z.string().optional(), bugKey: z.string().optional() },
         handler: async ({ id, bugKey }) => {
           requireScope(session, BUGS_READ);
-          return json(await this.resolveBug(session, id, bugKey));
+          const bug = await this.resolveBug(session, id, bugKey);
+          return json({ ...bug, uploadPath: bugUploadPath(bug) });
         },
       },
       {
@@ -307,7 +405,9 @@ export class McpServerService {
       {
         name: 'create_bug',
         description:
-          'Report a bug in this project. assigneeId/ownerId must be project members (see list_project_members).',
+          'Report a bug in this project. assigneeId/ownerId must be project members (see list_project_members). ' +
+          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the bugs:attach scope) is for small logs/text only; ' +
+          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadPath. ' + UPLOAD_HINT,
         inputSchema: {
           title: z.string().min(3).max(200),
           severity: BUG_SEVERITY,
@@ -321,12 +421,25 @@ export class McpServerService {
           reproSteps: z
             .array(z.object({ position: z.number().int().min(0), content: z.string().max(2000) }))
             .optional(),
+          attachments: INLINE_EVIDENCE,
         },
-        handler: async (dto) => {
+        handler: async ({ attachments, ...dto }) => {
           requireScope(session, BUGS_CREATE);
+          if (attachments?.length) requireScope(session, BUGS_ATTACH);
+          const evidence = decodeInlineEvidence(attachments);
           if (dto.assigneeId) await this.assertMember(session, dto.assigneeId, 'assigneeId');
           if (dto.ownerId) await this.assertMember(session, dto.ownerId, 'ownerId');
-          return json(await this.bugs.create(session.projectId, session.userId, dto));
+          const bug = await this.bugs.create(session.projectId, session.userId, dto);
+          const result: Record<string, unknown> = { ...bug, uploadPath: bugUploadPath(bug) };
+          if (evidence.length) {
+            Object.assign(
+              result,
+              await this.storeInlineEvidence(evidence, path.join(BUG_UPLOAD_DIR, bug.id), (f) =>
+                this.bugAttachments.create(bug.id, session.userId, f),
+              ),
+            );
+          }
+          return json(result);
         },
       },
       // ---- bugs: write ----
@@ -395,7 +508,10 @@ export class McpServerService {
       // ---- tasks: write ----
       {
         name: 'create_task',
-        description: 'Create a task in this project. Requires taskTypeId; pass parentId to create a sub-task.',
+        description:
+          'Create a task in this project. Requires taskTypeId; pass parentId to create a sub-task. ' +
+          'Optional `attachments` (base64, max 5 files, 200KB decoded each; needs the tasks:attach scope) is for small logs/text only; ' +
+          '.html/.htm/.svg/.js/.mjs are refused. The result includes uploadPath. ' + UPLOAD_HINT,
         inputSchema: {
           title: z.string().min(3).max(200),
           taskTypeId: z.string(),
@@ -413,10 +529,23 @@ export class McpServerService {
           plannedEndDate: z.string().optional(),
           actualStartDate: z.string().optional(),
           actualEndDate: z.string().optional(),
+          attachments: INLINE_EVIDENCE,
         },
-        handler: async (dto) => {
+        handler: async ({ attachments, ...dto }) => {
           requireScope(session, TASKS_WRITE);
-          return json(await this.tasks.create(session.projectId, session.userId, dto));
+          if (attachments?.length) requireScope(session, TASKS_ATTACH);
+          const evidence = decodeInlineEvidence(attachments);
+          const task = await this.tasks.create(session.projectId, session.userId, dto);
+          const result: Record<string, unknown> = { ...task, uploadPath: taskUploadPath(task) };
+          if (evidence.length) {
+            Object.assign(
+              result,
+              await this.storeInlineEvidence(evidence, path.join(TASK_UPLOAD_DIR, task.id), (f) =>
+                this.attachments.create(task.id, session.userId, f),
+              ),
+            );
+          }
+          return json(result);
         },
       },
       {
@@ -686,17 +815,10 @@ export class McpServerService {
             executionKey,
             testCaseKey,
           });
-          const dir = path.join(UPLOAD_DIR, caseId);
-          fs.mkdirSync(dir, { recursive: true });
-          const storedName = `${randomUUID()}${path.extname(filename)}`;
-          fs.writeFileSync(path.join(dir, storedName), buf);
           return json(
-            await this.testExecutions.createAttachment(caseId, session.userId, {
-              originalname: filename,
-              filename: storedName,
-              mimetype: mimeType,
-              size: buf.length,
-            } as Express.Multer.File),
+            await this.persistFile(path.join(UPLOAD_DIR, caseId), { filename, mimeType, buf }, (f) =>
+              this.testExecutions.createAttachment(caseId, session.userId, f),
+            ),
           );
         },
       },
@@ -718,17 +840,10 @@ export class McpServerService {
             throw new Error(`File exceeds 2MB limit (${buf.length} bytes)`);
           }
           const task = await this.resolveTask(session, id, taskKey);
-          const dir = path.join(TASK_UPLOAD_DIR, task.id);
-          fs.mkdirSync(dir, { recursive: true });
-          const storedName = `${randomUUID()}${path.extname(filename)}`;
-          fs.writeFileSync(path.join(dir, storedName), buf);
           return json(
-            await this.attachments.create(task.id, session.userId, {
-              originalname: filename,
-              filename: storedName,
-              mimetype: mimeType,
-              size: buf.length,
-            } as Express.Multer.File),
+            await this.persistFile(path.join(TASK_UPLOAD_DIR, task.id), { filename, mimeType, buf }, (f) =>
+              this.attachments.create(task.id, session.userId, f),
+            ),
           );
         },
       },

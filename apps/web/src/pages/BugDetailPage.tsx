@@ -59,6 +59,8 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { cn } from '@/lib/utils';
+import { WorkflowViewDialog } from '@/components/workflow/WorkflowViewDialog';
+import { ViewWorkflowButton } from '@/components/workflow/ViewWorkflowButton';
 
 function SidebarLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -134,6 +136,7 @@ export function BugDetailPage() {
 
   const { data: tasks = [] } = useTasks(projectId);
   const { data: workflow } = useWorkflow(projectId, 'BUG');
+  const [workflowViewOpen, setWorkflowViewOpen] = useState(false);
   const validTransitions = useValidTransitions(workflow, bug?.workflowStatusId ?? null);
 
   // Assignee combobox
@@ -412,7 +415,17 @@ export function BugDetailPage() {
               <Separator />
               {/* Status */}
               <div className="flex flex-col gap-1.5">
-                <SidebarLabel>Status</SidebarLabel>
+                <div className="flex items-center justify-between">
+                  <SidebarLabel>Status</SidebarLabel>
+                  <ViewWorkflowButton onClick={() => setWorkflowViewOpen(true)} />
+                </div>
+                <WorkflowViewDialog
+                  open={workflowViewOpen}
+                  onOpenChange={setWorkflowViewOpen}
+                  workflow={workflow}
+                  currentStatusId={bug.workflowStatusId}
+                  title={`Workflow${bug.bugKey ? ` · ${bug.bugKey}` : ''}`}
+                />
                 {bug.workflowStatus ? (
                   <Select
                     value={bug.workflowStatusId ?? ''}

@@ -68,6 +68,8 @@ import {
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { WatcherSelect } from '@/components/tasks/WatcherSelect';
+import { WorkflowViewDialog } from '@/components/workflow/WorkflowViewDialog';
+import { ViewWorkflowButton } from '@/components/workflow/ViewWorkflowButton';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -258,6 +260,7 @@ export function TaskDetailPage() {
   const [editingLog, setEditingLog] = useState<TimeLog | null>(null);
 
   const { data: workflow } = useWorkflow(projectId);
+  const [workflowViewOpen, setWorkflowViewOpen] = useState(false);
   const validNextStatuses = useValidTransitions(workflow, task?.workflowStatusId ?? null);
   const { data: allowedAssignees } = useAllowedAssignees(projectId, task?.workflowStatusId ?? null);
 
@@ -771,7 +774,17 @@ export function TaskDetailPage() {
 
               {/* Status */}
               <div className="flex flex-col gap-1.5">
-                <SidebarLabel>Status</SidebarLabel>
+                <div className="flex items-center justify-between">
+                  <SidebarLabel>Status</SidebarLabel>
+                  <ViewWorkflowButton onClick={() => setWorkflowViewOpen(true)} />
+                </div>
+                <WorkflowViewDialog
+                  open={workflowViewOpen}
+                  onOpenChange={setWorkflowViewOpen}
+                  workflow={workflow}
+                  currentStatusId={task.workflowStatusId}
+                  title={`Workflow${task.taskKey ? ` · ${task.taskKey}` : ''}`}
+                />
                 {task.workflowStatus ? (
                   <Select
                     value={task.workflowStatusId ?? ''}

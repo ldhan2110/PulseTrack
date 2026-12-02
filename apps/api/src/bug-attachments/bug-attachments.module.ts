@@ -7,5 +7,6 @@ import { PrismaModule } from '../prisma/prisma.module';
   imports: [PrismaModule],
   controllers: [BugAttachmentsController],
   providers: [BugAttachmentsService],
+  exports: [BugAttachmentsService],
 })
 export class BugAttachmentsModule {}
