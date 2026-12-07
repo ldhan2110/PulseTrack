@@ -18,6 +18,10 @@ interface LogTimeModalProps {
   /** 'edit' pre-fills from initialValues and hides the progress control. */
   mode?: 'create' | 'edit';
   initialValues?: { minutes: number; comment?: string | null; loggedAt: string };
+  /** Task estimate; when > 0, progress is auto-calculated from logged + new time. */
+  estimatedMinutes?: number;
+  /** Time already logged on the task before this entry. */
+  loggedMinutes?: number;
 }
 
 export function LogTimeModal({
@@ -28,6 +32,8 @@ export function LogTimeModal({
   currentProgress,
   mode = 'create',
   initialValues,
+  estimatedMinutes = 0,
+  loggedMinutes = 0,
 }: LogTimeModalProps) {
   const isEdit = mode === 'edit';
   const [hours, setHours] = useState('');
@@ -59,6 +65,24 @@ export function LogTimeModal({
   }, [open, currentProgress, isEdit, initialValues]);
 
   const totalMinutes = (parseInt(hours) || 0) * 60 + (parseInt(minutes) || 0);
+  const canAutoCalc = !isEdit && estimatedMinutes > 0;
+
+  // Recalculate progress from (already logged + this entry) / estimate.
+  // The user can still override it with the slider afterwards.
+  const updateTime = (nextHours: string, nextMinutes: string) => {
+    setHours(nextHours);
+    setMinutes(nextMinutes);
+    if (!canAutoCalc) return;
+    const entry = (parseInt(nextHours) || 0) * 60 + (parseInt(nextMinutes) || 0);
+    if (entry <= 0) {
+      setProgress(currentProgress ?? 0);
+      setProgressTouched(false);
+      return;
+    }
+    const pct = Math.min(100, Math.round(((loggedMinutes + entry) / estimatedMinutes) * 100));
+    setProgress(pct);
+    setProgressTouched(true);
+  };
 
   const handleSubmit = () => {
     if (totalMinutes <= 0) return;
@@ -88,7 +112,7 @@ export function LogTimeModal({
                   type="number"
                   min={0}
                   value={hours}
-                  onChange={(e) => setHours(e.target.value)}
+                  onChange={(e) => updateTime(e.target.value, minutes)}
                   placeholder="0"
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   autoFocus
@@ -101,7 +125,7 @@ export function LogTimeModal({
                   min={0}
                   max={59}
                   value={minutes}
-                  onChange={(e) => setMinutes(e.target.value)}
+                  onChange={(e) => updateTime(hours, e.target.value)}
                   placeholder="0"
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 />
@@ -133,6 +157,11 @@ export function LogTimeModal({
                 <label className="text-xs text-muted-foreground">Progress</label>
                 <span className="text-xs font-medium">{progress ?? 0}%</span>
               </div>
+              {!canAutoCalc && (
+                <p className="text-[11px] text-muted-foreground mb-1">
+                  Set an estimate to auto-calculate progress from logged time.
+                </p>
+              )}
               <div className="flex items-center gap-3">
                 <input
                   type="range"

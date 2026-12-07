@@ -18,11 +18,45 @@ export interface StatusNodeData {
   onDelete: (id: string) => void;
   canManage: boolean;
   highlight?: StatusHighlight;
+  /** Read-only view: hidden source/target handles on every side (ids `s-<side>` / `t-<side>`). */
+  allSides?: boolean;
   [key: string]: unknown;
 }
 
+const SIDES = [
+  ['top', Position.Top],
+  ['right', Position.Right],
+  ['bottom', Position.Bottom],
+  ['left', Position.Left],
+] as const;
+
+/**
+ * Tiny invisible handles sitting `gap` px outside the card, so lines and
+ * arrowheads stop short of the border (and of the current status's ring)
+ * instead of running over it.
+ */
+function HiddenHandles({ gap }: { gap: number }) {
+  const style = (side: (typeof SIDES)[number][0]) => ({
+    opacity: 0,
+    width: 1,
+    height: 1,
+    minWidth: 0,
+    minHeight: 0,
+    border: 0,
+    [side]: -gap,
+  });
+  return (
+    <>
+      {SIDES.flatMap(([side, pos]) => [
+        <Handle key={`s-${side}`} id={`s-${side}`} type="source" position={pos} isConnectable={false} style={style(side)} />,
+        <Handle key={`t-${side}`} id={`t-${side}`} type="target" position={pos} isConnectable={false} style={style(side)} />,
+      ])}
+    </>
+  );
+}
+
 function StatusNodeComponent({ id, data }: NodeProps) {
-  const { name, color, isDefault, isClosed, onEdit, onDelete, canManage, highlight } =
+  const { name, color, isDefault, isClosed, onEdit, onDelete, canManage, highlight, allSides } =
     data as unknown as StatusNodeData;
 
   return (
@@ -30,7 +64,12 @@ function StatusNodeComponent({ id, data }: NodeProps) {
       className={cn('relative group transition-opacity', highlight === 'dim' && 'opacity-50')}
       data-highlight={highlight}
     >
-      <Handle type="target" position={Position.Left} className="!bg-muted-foreground !w-2 !h-2" />
+      {allSides ? (
+        // Current status has a 3px ring (box-shadow) outside the border.
+        <HiddenHandles gap={highlight === 'current' ? 7 : 4} />
+      ) : (
+        <Handle type="target" position={Position.Left} className="!bg-muted-foreground !w-2 !h-2" />
+      )}
       {highlight === 'current' && (
         <span
           className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow"
@@ -88,7 +127,7 @@ function StatusNodeComponent({ id, data }: NodeProps) {
           </div>
         )}
       </div>
-      <Handle type="source" position={Position.Right} className="!bg-muted-foreground !w-2 !h-2" />
+      {!allSides && <Handle type="source" position={Position.Right} className="!bg-muted-foreground !w-2 !h-2" />}
     </div>
   );
 }

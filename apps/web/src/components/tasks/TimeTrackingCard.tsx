@@ -122,6 +122,8 @@ export function TimeTrackingCard({
           onSubmit={onLogTime}
           isLoading={isLogTimeLoading}
           currentProgress={task.progress ?? 0}
+          estimatedMinutes={totalEstimated}
+          loggedMinutes={totalLogged}
         />
       )}
     </div>
