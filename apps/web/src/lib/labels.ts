@@ -1,8 +1,13 @@
 import type { ProjectLabel, SetLabelItem, TicketLabelLink } from './types';
 
-/** Flatten the API join shape (`labels: { label }[]`) into a plain label list. */
+/**
+ * Flatten the API join shape (`labels: { label }[]`) into a plain label list.
+ * Inactive labels are never shown on tickets (the API already omits them; this is a safety net).
+ */
 export function ticketLabels(t: { labels?: TicketLabelLink[] | null } | null | undefined): ProjectLabel[] {
-  return (t?.labels ?? []).map((l) => l.label).filter((l): l is ProjectLabel => !!l);
+  return (t?.labels ?? [])
+    .map((l) => l.label)
+    .filter((l): l is ProjectLabel => !!l && l.isActive !== false);
 }
 
 export function ticketLabelIds(t: { labels?: TicketLabelLink[] | null } | null | undefined): string[] {
@@ -59,11 +64,10 @@ export function validateLabelRows(rows: SetLabelItem[]): string | null {
     const name = r.name.trim();
     if (!name) return 'Label names cannot be empty';
     if (!HEX_COLOR_RE.test(r.color)) return `Invalid color for "${name}" (use #rrggbb)`;
-    if (r.isActive) {
-      const k = name.toLowerCase();
-      if (seen.has(k)) return `Duplicate label "${name}"`;
-      seen.add(k);
-    }
+    // Names are unique per project across active and inactive labels (DB unique index).
+    const k = name.toLowerCase();
+    if (seen.has(k)) return `Duplicate label "${name}"`;
+    seen.add(k);
   }
   return null;
 }

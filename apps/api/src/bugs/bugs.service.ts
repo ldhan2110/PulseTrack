@@ -233,19 +233,21 @@ export class BugsService {
       oldBug.workflowStatusId = null;
     }
 
-    // Labels: full replacement set; inactive labels may only stay if already attached
+    // Labels: full replacement of the visible (active) set; hidden links to inactive labels are kept
     let nextLabels: { id: string; name: string }[] | null = null;
     let oldLabelNames = '';
+    let oldLabelIds: string[] = [];
     if (dto.labelIds !== undefined) {
       const cur = await this.prisma.bug.findUniqueOrThrow({
         where: { id: bugId },
         select: { projectId: true, labels: LABELS_INCLUDE },
       });
       const curIds = cur.labels.map((l) => l.labelId);
-      const resolved = await resolveProjectLabels(this.prisma, cur.projectId, dto.labelIds, curIds);
+      const resolved = await resolveProjectLabels(this.prisma, cur.projectId, dto.labelIds);
       const same = resolved.length === curIds.length && resolved.every((l) => curIds.includes(l.id));
       if (!same) {
         nextLabels = resolved;
+        oldLabelIds = curIds;
         oldLabelNames = labelNames(cur.labels.map((l) => l.label));
       }
     }
@@ -253,7 +255,7 @@ export class BugsService {
     const result = await this.prisma.$transaction(async (tx) => {
       const data: Record<string, unknown> = {};
       if (nextLabels) {
-        data.labels = { deleteMany: {}, create: nextLabels.map((l) => ({ labelId: l.id })) };
+        data.labels = { deleteMany: { labelId: { in: oldLabelIds } }, create: nextLabels.map((l) => ({ labelId: l.id })) };
       }
       if (dto.title !== undefined) data.title = dto.title;
       if (dto.description !== undefined) data.description = dto.description;

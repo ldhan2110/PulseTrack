@@ -27,8 +27,7 @@ interface LabelSelectProps {
 }
 
 /**
- * Chips + "+" popover multi-select. Inactive labels are hidden from the picker,
- * but labels already selected stay visible (and removable) even when inactive.
+ * Chips + "+" popover multi-select. Only active labels are offered or shown.
  */
 export function LabelSelect({ labels, value, onChange, disabled, attached = [], className }: LabelSelectProps) {
   const [open, setOpen] = useState(false);
@@ -36,7 +35,10 @@ export function LabelSelect({ labels, value, onChange, disabled, attached = [], 
   for (const l of attached) byId.set(l.id, l);
   for (const l of labels) byId.set(l.id, l);
 
-  const selected = value.map((id) => byId.get(id)).filter((l): l is ProjectLabel => !!l);
+  // Inactive labels are hidden on tickets, so they are never shown as chips.
+  const selected = value
+    .map((id) => byId.get(id))
+    .filter((l): l is ProjectLabel => !!l && l.isActive);
   const options = labels.filter((l) => l.isActive);
 
   const toggle = (id: string) => {

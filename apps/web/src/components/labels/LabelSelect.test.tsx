@@ -19,10 +19,10 @@ const mk = (id: string, name: string, isActive = true): ProjectLabel => ({
 const labels = [mk('l1', 'API'), mk('l2', 'UI'), mk('l3', 'Old', false)];
 
 describe('LabelSelect', () => {
-  it('shows selected labels as chips, including inactive ones', () => {
+  it('shows selected active labels as chips and hides inactive ones', () => {
     render(<LabelSelect labels={labels} value={['l1', 'l3']} onChange={() => {}} />);
     expect(screen.getByText('API')).toBeTruthy();
-    expect(screen.getByText('Old')).toBeTruthy();
+    expect(screen.queryByText('Old')).toBeNull();
     expect(screen.queryByText('UI')).toBeNull();
   });
 

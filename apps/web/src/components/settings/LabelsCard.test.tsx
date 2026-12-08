@@ -43,13 +43,13 @@ describe('validateLabelRows', () => {
     ).toMatch(/Duplicate/);
   });
 
-  it('allows a duplicate name when one of them is inactive', () => {
+  it('rejects a duplicate name even when one of them is inactive', () => {
     expect(
       validateLabelRows([
         { name: 'A', color: '#000000', isActive: false },
         { name: 'A', color: '#111111', isActive: true },
       ]),
-    ).toBeNull();
+    ).toMatch(/Duplicate/);
   });
 });
 

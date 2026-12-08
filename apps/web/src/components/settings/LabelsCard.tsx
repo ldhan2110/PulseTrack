@@ -174,7 +174,7 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Removing a saved label deactivates it: it stays on existing tickets but can no longer be picked.
+          Removing a saved label deactivates it: it is hidden from all tickets and can no longer be picked. Restore it to show it again.
         </p>
       </CardContent>
     </Card>

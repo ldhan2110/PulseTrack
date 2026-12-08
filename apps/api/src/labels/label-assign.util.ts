@@ -11,22 +11,24 @@ type LabelDb = {
   };
 };
 
-/** Include fragment for Task/Bug queries: labels in project order. */
+/**
+ * Include fragment for Task/Bug queries: active labels only, in project order.
+ * Links to inactive labels stay in the DB (so reactivating restores them) but are never returned.
+ */
 export const LABELS_INCLUDE = {
+  where: { label: { isActive: true } },
   include: { label: true },
   orderBy: { label: { position: 'asc' } },
 } as const;
 
 /**
  * Validates that every id is a label of this project and returns them in project order.
- * Inactive labels are only accepted when already attached to the ticket (`keepIds`),
- * so a deactivated label stays on old tickets but cannot be newly applied.
+ * Inactive labels are rejected: they are hidden from tickets and cannot be applied.
  */
 export async function resolveProjectLabels(
   db: LabelDb,
   projectId: string,
   labelIds: string[],
-  keepIds: string[] = [],
 ) {
   const ids = [...new Set(labelIds)];
   if (ids.length === 0) return [];
@@ -39,8 +41,7 @@ export async function resolveProjectLabels(
       'One or more labels do not belong to this project',
     );
   }
-  const keep = new Set(keepIds);
-  if (rows.some((r) => !r.isActive && !keep.has(r.id))) {
+  if (rows.some((r) => !r.isActive)) {
     throw new BadRequestException('Cannot apply an inactive label');
   }
   return rows;

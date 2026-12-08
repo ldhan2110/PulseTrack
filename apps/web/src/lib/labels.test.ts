@@ -22,6 +22,13 @@ describe('ticketLabels', () => {
     expect(ticketLabelIds(undefined)).toEqual([]);
     expect(ticketLabelIds({})).toEqual([]);
   });
+
+  it('never returns inactive labels', () => {
+    const inactive = { ...label('b', 'Old'), isActive: false };
+    expect(
+      ticketLabels({ labels: [{ label: label('a', 'A') }, { label: inactive }] }).map((l) => l.name),
+    ).toEqual(['A']);
+  });
 });
 
 describe('describeLabelChange', () => {

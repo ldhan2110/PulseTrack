@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { ProjectsService } from './projects.service';
-import { resolveProjectLabels } from '../labels/label-assign.util';
+import {
+  LABELS_INCLUDE,
+  resolveProjectLabels,
+} from '../labels/label-assign.util';
 
 function setup(existing: { id: string; name: string }[]) {
   const tx = {
@@ -114,14 +117,11 @@ describe('resolveProjectLabels', () => {
     );
   });
 
-  it('rejects newly applying an inactive label but keeps an attached one', async () => {
+  it('rejects applying an inactive label', async () => {
     const rows = [{ id: 'l1', name: 'Old', isActive: false, position: 0 }];
     await expect(resolveProjectLabels(db(rows), 'p1', ['l1'])).rejects.toThrow(
       /inactive/,
     );
-    await expect(
-      resolveProjectLabels(db(rows), 'p1', ['l1'], ['l1']),
-    ).resolves.toEqual(rows);
   });
 
   it('de-duplicates ids and returns [] for none', async () => {
@@ -130,5 +130,11 @@ describe('resolveProjectLabels', () => {
       resolveProjectLabels(d, 'p1', ['l1', 'l1']),
     ).resolves.toHaveLength(1);
     await expect(resolveProjectLabels(d, 'p1', [])).resolves.toEqual([]);
+  });
+});
+
+describe('LABELS_INCLUDE', () => {
+  it('only returns active labels on tickets', () => {
+    expect(LABELS_INCLUDE.where).toEqual({ label: { isActive: true } });
   });
 });

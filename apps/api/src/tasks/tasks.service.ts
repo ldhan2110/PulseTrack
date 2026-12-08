@@ -355,11 +355,11 @@ export class TasksService {
       }
     }
 
-    // Labels: full replacement set; inactive labels may only stay if already attached
+    // Labels: full replacement of the visible (active) set; hidden links to inactive labels are kept
     const currentLabelIds = current.labels.map((l) => l.labelId);
     let nextLabels: { id: string; name: string }[] | null = null;
     if (dto.labelIds !== undefined) {
-      const resolved = await resolveProjectLabels(this.prisma, current.projectId, dto.labelIds, currentLabelIds);
+      const resolved = await resolveProjectLabels(this.prisma, current.projectId, dto.labelIds);
       const same =
         resolved.length === currentLabelIds.length &&
         resolved.every((l) => currentLabelIds.includes(l.id));
@@ -513,7 +513,7 @@ export class TasksService {
           ...autoDateUpdates,
           ...(nextLabels && {
             labels: {
-              deleteMany: {},
+              deleteMany: { labelId: { in: currentLabelIds } },
               create: nextLabels.map((l) => ({ labelId: l.id })),
             },
           }),
