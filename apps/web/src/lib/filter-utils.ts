@@ -18,6 +18,9 @@ export function savedFilterDataToColumnFilters(data: SavedFilterData): {
   if (data.progress && data.progress.length > 0) {
     columnFilters.push({ id: 'progress', value: data.progress });
   }
+  if (data.labels && data.labels.length > 0) {
+    columnFilters.push({ id: 'labels', value: data.labels });
+  }
   return { columnFilters, globalFilter: data.search ?? '' };
 }
 
@@ -32,6 +35,7 @@ export function columnFiltersToSavedFilterData(
       case 'assigneeId': data.assignees = f.value as string[]; break;
       case 'sprintId': data.sprint = f.value as string; break;
       case 'progress': data.progress = f.value as string[]; break;
+      case 'labels': data.labels = f.value as string[]; break;
     }
   }
   if (globalFilter) data.search = globalFilter;

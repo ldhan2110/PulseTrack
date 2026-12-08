@@ -1,4 +1,4 @@
-import { IsString, IsEnum, IsOptional, IsArray, ValidateNested, IsInt, Min, MinLength, MaxLength, ValidateIf } from 'class-validator';
+import { IsString, IsEnum, IsOptional, IsArray, ValidateNested, IsInt, Min, MinLength, MaxLength, ValidateIf, ArrayMaxSize } from 'class-validator';
 import { Type } from 'class-transformer';
 import { BugSeverity } from '@prisma/client';
 import { ReproStepDto } from './create-bug.dto';
@@ -56,4 +56,10 @@ export class UpdateBugDto {
   @ValidateNested({ each: true })
   @Type(() => ReproStepDto)
   reproSteps?: ReproStepDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  labelIds?: string[];
 }

@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const setLabels = vi.fn((_pid: string, labels: unknown[]) => Promise.resolve(labels));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/api', () => ({
+  api: {
+    getLabels: () =>
+      Promise.resolve([
+        { id: 'l1', projectId: 'p1', name: 'API', color: '#ff0000', position: 0, isActive: true, createdAt: '', updatedAt: '' },
+        { id: 'l2', projectId: 'p1', name: 'UI', color: '#00ff00', position: 1, isActive: true, createdAt: '', updatedAt: '' },
+      ]),
+    setLabels: (pid: string, labels: unknown[]) => setLabels(pid, labels),
+  },
+}));
+
+import { LabelsCard } from './LabelsCard';
+import { validateLabelRows } from '@/lib/labels';
+
+function renderCard(canManage = true) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <LabelsCard projectId="p1" canManage={canManage} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => setLabels.mockClear());
+
+describe('validateLabelRows', () => {
+  it('rejects empty names, bad colors and duplicate active names', () => {
+    expect(validateLabelRows([{ name: ' ', color: '#000000', isActive: true }])).toMatch(/empty/);
+    expect(validateLabelRows([{ name: 'A', color: 'red', isActive: true }])).toMatch(/Invalid color/);
+    expect(
+      validateLabelRows([
+        { name: 'A', color: '#000000', isActive: true },
+        { name: 'a ', color: '#111111', isActive: true },
+      ]),
+    ).toMatch(/Duplicate/);
+  });
+
+  it('allows a duplicate name when one of them is inactive', () => {
+    expect(
+      validateLabelRows([
+        { name: 'A', color: '#000000', isActive: false },
+        { name: 'A', color: '#111111', isActive: true },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe('LabelsCard', () => {
+  it('lists the project labels', async () => {
+    renderCard();
+    expect(await screen.findByDisplayValue('API')).toBeTruthy();
+    expect(screen.getByDisplayValue('UI')).toBeTruthy();
+  });
+
+  it('adds a label and saves the full list (new row without id)', async () => {
+    renderCard();
+    await screen.findByDisplayValue('API');
+    fireEvent.click(screen.getByRole('button', { name: /Add label/ }));
+    const inputs = screen.getAllByLabelText('Label name') as HTMLInputElement[];
+    fireEvent.change(inputs[inputs.length - 1], { target: { value: 'Urgent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(setLabels).toHaveBeenCalled());
+    const [pid, payload] = setLabels.mock.calls[0];
+    expect(pid).toBe('p1');
+    expect(payload).toEqual([
+      { id: 'l1', name: 'API', color: '#ff0000', isActive: true },
+      { id: 'l2', name: 'UI', color: '#00ff00', isActive: true },
+      { name: 'Urgent', color: '#3b82f6', isActive: true },
+    ]);
+  });
+
+  it('removing a saved label deactivates it instead of dropping it', async () => {
+    renderCard();
+    await screen.findByDisplayValue('API');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove label' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setLabels).toHaveBeenCalled());
+    expect(setLabels.mock.calls[0][1][0]).toEqual({ id: 'l1', name: 'API', color: '#ff0000', isActive: false });
+  });
+
+  it('is read-only without manage permission', async () => {
+    renderCard(false);
+    const input = (await screen.findByDisplayValue('API')) as HTMLInputElement;
+    expect(input).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});

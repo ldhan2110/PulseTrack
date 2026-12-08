@@ -49,6 +49,9 @@ import { BugActivityLog } from '@/components/bugs/BugActivityLog';
 import { TimeLogsList } from '@/components/tasks/TimeLogsList';
 import { BugTimeTrackingCard } from '@/components/bugs/BugTimeTrackingCard';
 import { WatcherSelect } from '@/components/tasks/WatcherSelect';
+import { LabelSelect } from '@/components/labels/LabelSelect';
+import { useLabels } from '@/hooks/useLabels';
+import { ticketLabels } from '@/lib/labels';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Command,
@@ -107,6 +110,7 @@ export function BugDetailPage() {
   const { can } = usePermissions(projectId);
   const { data: project } = useProject(projectId);
   const updateBug = useUpdateBug(projectId);
+  const { data: projectLabels = [] } = useLabels(projectId);
   const deleteBug = useDeleteBug(projectId);
   const linkBugTasks = useLinkBugTasks(projectId);
   const unlinkBugTask = useUnlinkBugTask(projectId);
@@ -500,6 +504,18 @@ export function BugDetailPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Labels */}
+              <div className="flex flex-col gap-1.5">
+                <SidebarLabel>Labels</SidebarLabel>
+                <LabelSelect
+                  labels={projectLabels}
+                  attached={ticketLabels(bug)}
+                  value={ticketLabels(bug).map((l) => l.id)}
+                  disabled={!can('bugs', 'update')}
+                  onChange={(labelIds) => updateBug.mutate({ bugId, data: { labelIds } })}
+                />
               </div>
 
               {/* Assignee */}

@@ -21,6 +21,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { isFieldVisible, type FieldConfig } from '@/lib/fieldConfig';
 import type { Task, Priority } from '@/lib/types';
+import { LabelChipList } from '@/components/labels/LabelChip';
+import { ticketLabels } from '@/lib/labels';
 
 const PRIORITY_CONFIG: Record<Priority, { color: string; glow: string; label: string; icon: LucideIcon }> = {
   LOW:      { color: '#6b7280', glow: 'shadow-gray-400/50',   label: 'Low',      icon: ChevronDown },
@@ -101,6 +103,7 @@ export function TaskCard({ task, showProject, showPoints, statusControl, fieldCo
   const showPriority = isFieldVisible(fieldConfig, 'priority');
   const showDue = isFieldVisible(fieldConfig, 'plannedEndDate');
   const showStoryPoints = isFieldVisible(fieldConfig, 'storyPoints');
+  const labels = isFieldVisible(fieldConfig, 'labels') ? ticketLabels(task) : [];
 
   return (
     <Card
@@ -138,6 +141,8 @@ export function TaskCard({ task, showProject, showPoints, statusControl, fieldCo
         <p className="text-sm font-medium leading-snug line-clamp-2 break-words min-w-0 group-hover:text-primary transition-colors">
           {task.title}
         </p>
+
+        {labels.length > 0 && <LabelChipList labels={labels} max={3} />}
 
         {/* Zone 3: footer — avatar · type label · date · priority icon */}
         <div className="flex items-center gap-1.5 flex-wrap">

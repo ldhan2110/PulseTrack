@@ -8,12 +8,14 @@ import { UpdateBugDto } from './dto/update-bug.dto';
 import { BulkImportBugsDto } from './dto/bulk-import-bugs.dto';
 import { CreateFixTaskDto } from './dto/create-fix-task.dto';
 import type { NotificationType, EntityType, Prisma } from '@prisma/client';
+import { LABELS_INCLUDE, labelNames, resolveProjectLabels } from '../labels/label-assign.util';
 
 const BUG_RELATIONS = {
   reporter: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
   assignee: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
   owner: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
   workflowStatus: true,
+  labels: LABELS_INCLUDE,
   reproSteps: { orderBy: { position: 'asc' as const } },
   bugTasks: {
     include: {
@@ -73,6 +75,10 @@ export class BugsService {
       });
       const bugKey = project.prefix ? `${project.prefix}-BUG-${project.bugSeq}` : null;
 
+      const labels = dto.labelIds?.length
+        ? await resolveProjectLabels(tx, projectId, dto.labelIds)
+        : [];
+
       const bug = await tx.bug.create({
         data: {
           projectId,
@@ -88,6 +94,9 @@ export class BugsService {
           assigneeId: dto.assigneeId,
           ownerId: dto.ownerId,
           workflowStatusId: initialStatus?.id ?? null,
+          ...(labels.length
+            ? { labels: { create: labels.map((l) => ({ labelId: l.id })) } }
+            : {}),
         },
         include: BUG_RELATIONS,
       });
@@ -224,8 +233,28 @@ export class BugsService {
       oldBug.workflowStatusId = null;
     }
 
+    // Labels: full replacement set; inactive labels may only stay if already attached
+    let nextLabels: { id: string; name: string }[] | null = null;
+    let oldLabelNames = '';
+    if (dto.labelIds !== undefined) {
+      const cur = await this.prisma.bug.findUniqueOrThrow({
+        where: { id: bugId },
+        select: { projectId: true, labels: LABELS_INCLUDE },
+      });
+      const curIds = cur.labels.map((l) => l.labelId);
+      const resolved = await resolveProjectLabels(this.prisma, cur.projectId, dto.labelIds, curIds);
+      const same = resolved.length === curIds.length && resolved.every((l) => curIds.includes(l.id));
+      if (!same) {
+        nextLabels = resolved;
+        oldLabelNames = labelNames(cur.labels.map((l) => l.label));
+      }
+    }
+
     const result = await this.prisma.$transaction(async (tx) => {
       const data: Record<string, unknown> = {};
+      if (nextLabels) {
+        data.labels = { deleteMany: {}, create: nextLabels.map((l) => ({ labelId: l.id })) };
+      }
       if (dto.title !== undefined) data.title = dto.title;
       if (dto.description !== undefined) data.description = dto.description;
       if (dto.preconditions !== undefined) data.preconditions = dto.preconditions;
@@ -281,6 +310,10 @@ export class BugsService {
         }
         if (dto.workflowStatusId !== undefined && dto.workflowStatusId !== oldBug.workflowStatusId) {
           historyEntries.push({ bugId, actorId, field: 'workflowStatusId', oldValue: oldBug.workflowStatus?.name ?? oldBug.workflowStatusId ?? null, newValue: (bug as any).workflowStatus?.name ?? dto.workflowStatusId ?? null });
+        }
+
+        if (nextLabels) {
+          historyEntries.push({ bugId, actorId, field: 'labels', oldValue: oldLabelNames || null, newValue: labelNames(nextLabels) || null });
         }
 
         if (historyEntries.length > 0) {

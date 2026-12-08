@@ -301,6 +301,7 @@ model Project {
   defaultWatchers  ProjectDefaultWatcher[]
   taskTypes        ProjectTaskType[]
   taskCategories   ProjectTaskCategory[]
+  labels           ProjectLabel[]
   groups           Group[]
   mcpTokens        McpToken[]
 }
@@ -380,6 +381,7 @@ model Task {
   attachments    Attachment[]
   history        TaskHistory[]
   bugTasks        BugTask[]
+  labels          TaskLabel[]
   branches       TaskBranch[]
   wbsTaskLinks    WbsTask[]    @relation("WbsTaskBacklog")
   wbsSubtaskLinks WbsSubtask[] @relation("WbsSubtaskBacklog")
@@ -502,6 +504,7 @@ model Bug {
   attachments    BugAttachment[]
   comments       Comment[]
   history        BugHistory[]
+  labels         BugLabel[]
 }
 
 model BugTask {
@@ -678,6 +681,53 @@ model ProjectTaskCategory {
 
   @@unique([projectId, name])
   @@index([projectId])
+}
+
+// Project-defined, colored labels that can be attached to many Tasks and Bugs.
+model ProjectLabel {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  color     String   // hex, e.g. "#3b82f6"
+  position  Int
+  isActive  Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks     TaskLabel[]
+  bugs      BugLabel[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model TaskLabel {
+  id        String   @id @default(cuid())
+  taskId    String
+  labelId   String
+  createdAt DateTime @default(now())
+
+  task  Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label ProjectLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, labelId])
+  @@index([labelId])
+}
+
+model BugLabel {
+  id        String   @id @default(cuid())
+  bugId     String
+  labelId   String
+  createdAt DateTime @default(now())
+
+  bug   Bug          @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  label ProjectLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([bugId, labelId])
+  @@index([labelId])
 }
 
 // =====================

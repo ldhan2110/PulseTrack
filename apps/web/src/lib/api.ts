@@ -1,4 +1,6 @@
 import type {
+  ProjectLabel,
+  SetLabelItem,
   GlobalSearchResult,
   McpToken,
   McpTokenCreated,
@@ -734,6 +736,13 @@ export const api = {
   setTaskCategories: (projectId: string, categories: { id?: string; name: string; isActive: boolean }[]) =>
     request<TaskCategory[]>(`/projects/${projectId}/task-categories`, {
       method: 'PUT', body: JSON.stringify({ categories }),
+    }),
+
+  getLabels: (projectId: string) =>
+    request<ProjectLabel[]>(`/projects/${projectId}/labels`),
+  setLabels: (projectId: string, labels: SetLabelItem[]) =>
+    request<ProjectLabel[]>(`/projects/${projectId}/labels`, {
+      method: 'PUT', body: JSON.stringify({ labels }),
     }),
 
   getGroups: (projectId: string) =>

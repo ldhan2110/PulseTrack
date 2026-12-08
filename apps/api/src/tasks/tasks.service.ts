@@ -6,6 +6,7 @@ import { WatchersService } from '../watchers/watchers.service';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { Prisma } from '@prisma/client';
+import { LABELS_INCLUDE, labelNames, resolveProjectLabels } from '../labels/label-assign.util';
 import type { NotificationType, EntityType } from '@prisma/client';
 
 @Injectable()
@@ -78,6 +79,10 @@ export class TasksService {
         }
       }
 
+      const labels = dto.labelIds?.length
+        ? await resolveProjectLabels(tx, projectId, dto.labelIds)
+        : [];
+
       const created = await tx.task.create({
         data: {
           projectId,
@@ -101,11 +106,15 @@ export class TasksService {
           plannedEndDate: dto.plannedEndDate ? new Date(dto.plannedEndDate) : undefined,
           actualStartDate: dto.actualStartDate ? new Date(dto.actualStartDate) : undefined,
           actualEndDate: dto.actualEndDate ? new Date(dto.actualEndDate) : undefined,
+          ...(labels.length
+            ? { labels: { create: labels.map((l) => ({ labelId: l.id })) } }
+            : {}),
         },
         include: {
           assignee: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
           sprint: { select: { id: true, name: true } },
           workflowStatus: true,
+          labels: LABELS_INCLUDE,
         },
       });
 
@@ -162,12 +171,14 @@ export class TasksService {
         sprint: { select: { id: true, name: true } },
         creator: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
         workflowStatus: true,
+        labels: LABELS_INCLUDE,
         parent: { select: { id: true, taskKey: true, title: true } },
         children: {
           include: {
             assignee: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
             sprint: { select: { id: true, name: true } },
             workflowStatus: true,
+            labels: LABELS_INCLUDE,
             timeLogs: { select: { minutes: true } },
           },
           orderBy: { createdAt: 'asc' },
@@ -190,11 +201,13 @@ export class TasksService {
         sprint: { select: { id: true, name: true } },
         workflowStatus: true,
         taskType: true,
+        labels: LABELS_INCLUDE,
         children: {
           include: {
             assignee: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
             sprint: { select: { id: true, name: true } },
             workflowStatus: true,
+            labels: LABELS_INCLUDE,
             timeLogs: { select: { minutes: true } },
           },
           orderBy: { createdAt: 'asc' },
@@ -215,12 +228,14 @@ export class TasksService {
         workflowStatus: true,
         taskType: true,
         taskCategory: true,
+        labels: LABELS_INCLUDE,
         parent: { select: { id: true, taskKey: true, title: true } },
         children: {
           include: {
             assignee: { select: { id: true, username: true, email: true, name: true, imageUrl: true } },
             sprint: { select: { id: true, name: true } },
             workflowStatus: true,
+            labels: LABELS_INCLUDE,
             timeLogs: { select: { minutes: true } },
           },
           orderBy: { createdAt: 'asc' },
@@ -239,7 +254,7 @@ export class TasksService {
     // Fetch current task to detect changes for history recording
     const current = await this.prisma.task.findUniqueOrThrow({
       where: { id: taskId },
-      include: { workflowStatus: true, taskType: true },
+      include: { workflowStatus: true, taskType: true, labels: LABELS_INCLUDE },
     });
 
     // Auto-clear orphaned workflowStatusId (ID set but status record missing)
@@ -340,6 +355,17 @@ export class TasksService {
       }
     }
 
+    // Labels: full replacement set; inactive labels may only stay if already attached
+    const currentLabelIds = current.labels.map((l) => l.labelId);
+    let nextLabels: { id: string; name: string }[] | null = null;
+    if (dto.labelIds !== undefined) {
+      const resolved = await resolveProjectLabels(this.prisma, current.projectId, dto.labelIds, currentLabelIds);
+      const same =
+        resolved.length === currentLabelIds.length &&
+        resolved.every((l) => currentLabelIds.includes(l.id));
+      if (!same) nextLabels = resolved;
+    }
+
     // Validate estimatedMinutes — cannot set on parent tasks
     if (dto.estimatedMinutes !== undefined) {
       const childCount = await this.prisma.task.count({ where: { parentId: taskId } });
@@ -395,6 +421,16 @@ export class TasksService {
         field: 'taskType',
         oldValue: current.taskType?.name ?? null,
         newValue: newTypeName,
+      });
+    }
+
+    if (nextLabels) {
+      historyEntries.push({
+        taskId,
+        actorId,
+        field: 'labels',
+        oldValue: labelNames(current.labels.map((l) => l.label)) || null,
+        newValue: labelNames(nextLabels) || null,
       });
     }
 
@@ -475,6 +511,12 @@ export class TasksService {
           ...(dto.priority !== undefined && { priority: dto.priority }),
           ...(dto.estimatedMinutes !== undefined && { estimatedMinutes: dto.estimatedMinutes }),
           ...autoDateUpdates,
+          ...(nextLabels && {
+            labels: {
+              deleteMany: {},
+              create: nextLabels.map((l) => ({ labelId: l.id })),
+            },
+          }),
           ...(dto.requestedDate !== undefined && {
             requestedDate: dto.requestedDate ? new Date(dto.requestedDate) : null,
           }),
@@ -499,6 +541,7 @@ export class TasksService {
           sprint: { select: { id: true, name: true } },
           workflowStatus: true,
           taskType: true,
+          labels: LABELS_INCLUDE,
         },
       }),
       ...historyEntries.map(e => this.prisma.taskHistory.create({ data: e })),
@@ -611,6 +654,7 @@ export class TasksService {
         sprint: { select: { id: true, name: true } },
         project: { select: { id: true, name: true, prefix: true } },
         workflowStatus: true,
+        labels: LABELS_INCLUDE,
         _count: { select: { children: true } },
       },
       orderBy: [
@@ -700,6 +744,7 @@ export class TasksService {
           include: {
             assignee: { select: { id: true, username: true, name: true } },
             workflowStatus: true,
+            labels: LABELS_INCLUDE,
             timeLogs: { select: { minutes: true } },
             sprint: { select: { id: true, name: true } },
           },

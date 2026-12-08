@@ -38,6 +38,8 @@ import { useDeleteMyTask } from '@/hooks/useMyTasks';
 import { cn } from '@/lib/utils';
 import { formatMinutes } from '@/lib/time-utils';
 import type { Task, Priority } from '@/lib/types';
+import { LabelChipList } from '@/components/labels/LabelChip';
+import { ticketLabels } from '@/lib/labels';
 
 // ─── Priority Config ───────────────────────────────────────────────────────────
 
@@ -518,6 +520,7 @@ export function MyTasksTable({ tasks }: MyTasksTableProps) {
                       <span className={cn('text-sm font-medium truncate block', isClosed && 'line-through')}>
                         {task.title}
                       </span>
+                      <LabelChipList labels={ticketLabels(task)} max={3} className="mt-1" />
                     </TableCell>
                     <TableCell>
                       {task.project && (

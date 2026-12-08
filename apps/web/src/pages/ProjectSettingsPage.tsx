@@ -21,6 +21,7 @@ import { ReportSettingsCard } from '@/components/settings/ReportSettingsCard';
 import { RolesPermissionsTab } from '@/components/settings/RolesPermissionsTab';
 import { WikiConfigCard } from '@/components/settings/WikiConfigCard';
 import { DefaultWatchersCard } from '@/components/settings/DefaultWatchersCard';
+import { LabelsCard } from '@/components/settings/LabelsCard';
 import { DangerZoneCard } from '@/components/settings/DangerZoneCard';
 import { ConfigureFieldsDialog } from '@/components/settings/ConfigureFieldsDialog';
 
@@ -266,6 +267,8 @@ export function ProjectSettingsPage() {
 
           {/* Default Watchers Card */}
           <DefaultWatchersCard projectId={projectId} canManage={canManage} />
+
+          <LabelsCard projectId={projectId} canManage={canManage} />
 
           {/* Danger Zone — owner only */}
           <DangerZoneCard

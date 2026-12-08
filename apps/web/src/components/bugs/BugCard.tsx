@@ -1,6 +1,8 @@
 import { useNavigate, useParams } from 'react-router-dom';
 import { formatMinutes } from '../../lib/time-utils';
 import type { Bug } from '../../lib/types';
+import { LabelChipList } from '@/components/labels/LabelChip';
+import { ticketLabels } from '@/lib/labels';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
 function getInitials(name: string): string {
@@ -92,6 +94,7 @@ export function BugCard({ bug }: BugCardProps) {
               {sev.label}
             </span>
           </div>
+          <LabelChipList labels={ticketLabels(bug)} max={3} className="mt-1" />
         </div>
 
         {hasTime && (

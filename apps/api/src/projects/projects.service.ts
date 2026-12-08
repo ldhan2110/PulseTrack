@@ -431,4 +431,94 @@ export class ProjectsService {
     ]);
     return this.getTaskCategories(projectId);
   }
+
+  getLabels(projectId: string) {
+    return this.prisma.projectLabel.findMany({
+      where: { projectId },
+      orderBy: { position: 'asc' },
+    });
+  }
+
+  async setLabels(
+    projectId: string,
+    labels: { id?: string; name: string; color: string; isActive: boolean }[],
+    actorId?: string,
+  ) {
+    const cleaned = labels.map((l) => ({
+      ...l,
+      name: l.name?.trim(),
+      color: l.color?.trim().toLowerCase(),
+    }));
+
+    if (cleaned.some((l) => !l.name)) {
+      throw new BadRequestException('Label name cannot be empty');
+    }
+    if (cleaned.some((l) => l.name.length > 50)) {
+      throw new BadRequestException('Label name must be 50 characters or fewer');
+    }
+    if (cleaned.some((l) => !/^#[0-9a-f]{6}$/.test(l.color ?? ''))) {
+      throw new BadRequestException('Label color must be a hex color like #3b82f6');
+    }
+    const allNames = cleaned.map((l) => l.name.toLowerCase());
+    if (new Set(allNames).size !== allNames.length) {
+      throw new BadRequestException('Duplicate label name');
+    }
+
+    const existing = await this.prisma.projectLabel.findMany({
+      where: { projectId },
+      select: { id: true, name: true },
+    });
+    const existingIds = new Set(existing.map((e) => e.id));
+    if (cleaned.some((l) => l.id && !existingIds.has(l.id))) {
+      throw new BadRequestException('Label does not belong to this project');
+    }
+
+    // A new row whose name matches an omitted (e.g. previously deactivated) label
+    // reuses that row instead of hitting @@unique([projectId, name]).
+    const keptIds = new Set(cleaned.filter((l) => l.id).map((l) => l.id!));
+    const omittedByName = new Map(
+      existing.filter((e) => !keptIds.has(e.id)).map((e) => [e.name.toLowerCase(), e.id]),
+    );
+    const items = cleaned.map((l) => ({
+      ...l,
+      id: l.id ?? omittedByName.get(l.name.toLowerCase()),
+    }));
+    const finalIds = new Set(items.filter((l) => l.id).map((l) => l.id!));
+    const droppedIds = existing.filter((e) => !finalIds.has(e.id)).map((e) => e.id);
+    const updates = items.filter((l) => l.id);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Omitted labels are deactivated, never deleted: tickets keep them.
+      if (droppedIds.length) {
+        await tx.projectLabel.updateMany({
+          where: { id: { in: droppedIds } },
+          data: { isActive: false, updatedBy: actorId },
+        });
+      }
+      // Two-phase rename so swapping names between rows can't collide on the unique index.
+      for (const l of updates) {
+        await tx.projectLabel.update({ where: { id: l.id! }, data: { name: `__tmp__${l.id}` } });
+      }
+      for (const [position, l] of items.entries()) {
+        if (l.id) {
+          await tx.projectLabel.update({
+            where: { id: l.id },
+            data: { name: l.name, color: l.color, isActive: l.isActive, position, updatedBy: actorId },
+          });
+        } else {
+          await tx.projectLabel.create({
+            data: {
+              projectId,
+              name: l.name,
+              color: l.color,
+              isActive: l.isActive,
+              position,
+              createdBy: actorId,
+            },
+          });
+        }
+      }
+    });
+    return this.getLabels(projectId);
+  }
 }

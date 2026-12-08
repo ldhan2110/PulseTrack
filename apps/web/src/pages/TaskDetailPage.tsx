@@ -68,6 +68,9 @@ import {
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { WatcherSelect } from '@/components/tasks/WatcherSelect';
+import { LabelSelect } from '@/components/labels/LabelSelect';
+import { useLabels } from '@/hooks/useLabels';
+import { ticketLabels } from '@/lib/labels';
 import { WorkflowViewDialog } from '@/components/workflow/WorkflowViewDialog';
 import { ViewWorkflowButton } from '@/components/workflow/ViewWorkflowButton';
 
@@ -245,6 +248,7 @@ export function TaskDetailPage() {
     queryFn: () => api.getTaskCategories(projectId),
     enabled: !!projectId,
   });
+  const { data: projectLabels = [] } = useLabels(projectId);
   const { can } = usePermissions(projectId);
   const canEdit = can('tasks', 'update');
   const canManage = can('tasks', 'delete');
@@ -1072,6 +1076,27 @@ export function TaskDetailPage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+              )}
+
+              {/* Labels */}
+              {isFieldVisible(cfg, 'labels') && (
+              <div className="flex flex-col gap-1.5">
+                <SidebarLabel>Labels</SidebarLabel>
+                <LabelSelect
+                  labels={projectLabels}
+                  attached={ticketLabels(task)}
+                  value={ticketLabels(task).map((l) => l.id)}
+                  disabled={!canEdit}
+                  onChange={(labelIds) => {
+                    const byId = new Map([...ticketLabels(task), ...projectLabels].map((l) => [l.id, l]));
+                    const labels = labelIds.flatMap((id) => {
+                      const label = byId.get(id);
+                      return label ? [{ label }] : [];
+                    });
+                    optimisticMutate({ labels }, { taskId, data: { labelIds } });
+                  }}
+                />
               </div>
               )}
 
