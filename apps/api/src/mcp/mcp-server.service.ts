@@ -58,11 +58,15 @@ const UPLOAD_HINT =
   'Upload it from disk instead: POST multipart/form-data (field `files`, up to 5 files, 25MB each) to the returned uploadUrl. ' +
   'When the token may attach, uploadUrl already carries a short-lived upload ticket (?ticket=…, valid 10 minutes, for this one bug/task only), ' +
   'so no Authorization header and no secret is needed: curl -sS -F "files=@shot.png" "<uploadUrl>". ' +
+  'On Windows PowerShell write curl.exe, not curl (there curl is an alias of Invoke-WebRequest): ' +
+  'curl.exe -sS -F "files=@C:\\path\\to\\shot.png" "<uploadUrl>". Repeat -F for each file. ' +
+  'The file must exist on disk: if the image was only pasted into the chat and you have no file path, ask the user for the path or to save it first. ' +
   'If the ticket expired, call get_bug/get_task again for a fresh uploadUrl. ' +
   'Only if uploadUrl has no ticket, send the same Authorization header this MCP server is configured with, read from the client config ' +
   '(mcpServers.<this server, usually "pulsetrack">.headers.Authorization in the project .mcp.json) inside the shell command, ' +
   'so the token is never printed. Example: ' +
-  'curl -sS -F "files=@shot.png" -H "Authorization: $(node -p "require(\'./.mcp.json\').mcpServers.pulsetrack.headers.Authorization")" "<uploadUrl>". ' +
+  'curl -sS -F "files=@shot.png" -H "Authorization: $(node -p "require(\'./.mcp.json\').mcpServers.pulsetrack.headers.Authorization")" "<uploadUrl>"; ' +
+  'PowerShell: curl.exe -sS -F "files=@shot.png" -H ("Authorization: " + (Get-Content .mcp.json -Raw | ConvertFrom-Json).mcpServers.pulsetrack.headers.Authorization) "<uploadUrl>". ' +
   'Never echo, log or paste the token itself.';
 
 const INLINE_EVIDENCE = z

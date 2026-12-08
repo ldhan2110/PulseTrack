@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashToken } from './mcp-token.service';
+import { permissionsOf, scopeAllowed } from './mcp-scope-permissions';
 import { verifyUploadTicket, type UploadKind } from './mcp-upload-ticket';
 
 export interface McpSession {
@@ -62,8 +63,14 @@ export class McpPatGuard implements CanActivate {
     // The token's user must still be a member of the bound project.
     const member = await this.prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: token.projectId, userId: token.userId } },
+      include: { customRole: true },
     });
     if (!member) throw new UnauthorizedException('Token user is not a project member');
+
+    // Scopes are re-checked against the owner's CURRENT role on every call, so a
+    // role downgrade takes effect immediately without revoking the token.
+    const permissions = permissionsOf(member.customRole);
+    const scopes = token.scopes.filter((s) => scopeAllowed(s, permissions));
 
     await this.prisma.mcpToken.update({
       where: { id: token.id },
@@ -73,7 +80,7 @@ export class McpPatGuard implements CanActivate {
     return {
       userId: token.userId,
       projectId: token.projectId,
-      scopes: token.scopes,
+      scopes,
       allowWrite: token.allowWrite,
       tokenId: token.id,
     };

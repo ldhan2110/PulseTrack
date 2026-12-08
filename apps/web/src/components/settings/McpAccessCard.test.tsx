@@ -34,6 +34,8 @@ import { McpAccessCard } from './McpAccessCard';
 
 const TOKEN: McpToken = {
   id: 't1',
+  owner: { id: 'u2', name: 'Someone Else', username: 'someone' },
+  isMine: false,
   label: 'Cursor laptop',
   scopes: ['tasks:read', 'bugs:read'],
   allowWrite: false,
@@ -60,10 +62,10 @@ describe('McpAccessCard [req-7]', () => {
     expect(screen.getByText('+ Create token')).toBeTruthy();
   });
 
-  it('read-only user: no create button, revoke hidden, but URL + list visible', () => {
+  it("member: can create, cannot revoke someone else's token", () => {
     state.tokens = [TOKEN];
     render(<McpAccessCard projectId="p1" canManage={false} />);
-    expect(screen.queryByText('+ Create token')).toBeNull();
+    expect(screen.getByText('+ Create token')).toBeTruthy();
     expect(screen.queryByText('Revoke')).toBeNull();
     expect(screen.getByDisplayValue(`${window.location.origin}/api/mcp`)).toBeTruthy();
     expect(screen.getByText('Cursor laptop')).toBeTruthy();
@@ -111,5 +113,24 @@ describe('McpAccessCard [req-7]', () => {
     // tick a write scope while consent stays off
     fireEvent.click(screen.getByLabelText('tasks:write'));
     expect(screen.getByText(/write calls will be rejected/i)).toBeTruthy();
+  });
+
+  it('member can revoke their own token', () => {
+    state.tokens = [{ ...TOKEN, isMine: true, owner: { id: 'u1', name: 'Me', username: 'me' } }];
+    render(<McpAccessCard projectId="p1" canManage={false} />);
+    expect(screen.getByText('Revoke')).toBeTruthy();
+  });
+
+  it("manager sees the owner of someone else's token", () => {
+    state.tokens = [TOKEN];
+    render(<McpAccessCard projectId="p1" canManage />);
+    expect(screen.getByText(/Someone Else/)).toBeTruthy();
+  });
+
+  it("scopes the viewer's role does not grant are disabled", () => {
+    render(<McpAccessCard projectId="p1" canManage={false} isScopeAllowed={(s) => s !== 'bugs:create'} />);
+    fireEvent.click(screen.getByText('+ Create token'));
+    expect((screen.getByLabelText('bugs:create') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('bugs:read') as HTMLButtonElement).disabled).toBe(false);
   });
 });

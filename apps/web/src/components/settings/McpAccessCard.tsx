@@ -38,8 +38,13 @@ const WRITE_SCOPES = ['tasks:write', 'tasks:logtime', 'tasks:attach', 'bugs:crea
 
 interface McpAccessCardProps {
   projectId: string;
+  // Managers see and revoke everyone's tokens; members only their own.
   canManage: boolean;
+  // Whether the viewer's role grants a scope. Disallowed scopes are greyed out.
+  isScopeAllowed?: (scope: string) => boolean;
 }
+
+const DEFAULT_SCOPES = ['tasks:read', 'bugs:read'];
 
 function copy(text: string) {
   void navigator.clipboard.writeText(text);
@@ -53,7 +58,7 @@ function tokenSubtitle(t: McpToken): string {
   return `${used} · ${exp}`;
 }
 
-export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
+export function McpAccessCard({ projectId, canManage, isScopeAllowed = () => true }: McpAccessCardProps) {
   const { data: allTokens, isLoading, isError, refetch } = useMcpTokens(projectId);
   const tokens = allTokens?.filter((t) => !t.revokedAt);
   const createToken = useCreateMcpToken(projectId);
@@ -66,7 +71,8 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [label, setLabel] = useState('');
-  const [scopes, setScopes] = useState<string[]>(['tasks:read', 'bugs:read']);
+  const defaultScopes = () => DEFAULT_SCOPES.filter(isScopeAllowed);
+  const [scopes, setScopes] = useState<string[]>(defaultScopes);
   const [allowWrite, setAllowWrite] = useState(false);
   const [expiresAt, setExpiresAt] = useState('');
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
@@ -76,7 +82,7 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
 
   function resetForm() {
     setLabel('');
-    setScopes(['tasks:read', 'bugs:read']);
+    setScopes(defaultScopes());
     setAllowWrite(false);
     setExpiresAt('');
     setCreatedSecret(null);
@@ -115,7 +121,7 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
         </div>
         <p className="text-sm text-muted-foreground">
           Let external AI agents (Claude Desktop, Cursor) read this project over the Model Context
-          Protocol.
+          Protocol. Each token acts as the person who created it — create your own, don't share one.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -133,12 +139,10 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
         <Separator />
 
         <div className="flex items-center justify-between">
-          <Label>Personal Access Tokens</Label>
-          {canManage && (
-            <Button size="sm" onClick={openDialog}>
-              + Create token
-            </Button>
-          )}
+          <Label>{canManage ? 'Personal Access Tokens' : 'My Access Tokens'}</Label>
+          <Button size="sm" onClick={openDialog}>
+            + Create token
+          </Button>
         </div>
 
         {isLoading && (
@@ -168,19 +172,24 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
             {tokens.map((t) => (
               <div
                 key={t.id}
-                className="flex items-center justify-between rounded-md border px-3 py-2"
+                className="flex items-start justify-between gap-3 rounded-md border px-3 py-2"
                 style={t.revokedAt ? { opacity: 0.6 } : undefined}
               >
-                <div className="flex flex-col gap-1">
-                  <span className="flex items-center gap-2 text-sm font-medium">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium break-words">
                     {t.label}
+                    {!t.isMine && (
+                      <span className="text-xs font-normal text-muted-foreground">
+                        · {t.owner.name || t.owner.username}
+                      </span>
+                    )}
                     {t.revokedAt && (
                       <Badge variant="secondary" className="text-xs">
                         revoked
                       </Badge>
                     )}
                   </span>
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap gap-1">
                     {t.scopes.map((s) => (
                       <Badge key={s} variant="outline" className="text-xs">
                         {s}
@@ -189,11 +198,11 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
                   </div>
                   <span className="text-xs text-muted-foreground">{tokenSubtitle(t)}</span>
                 </div>
-                {canManage && !t.revokedAt && (
+                {(canManage || t.isMine) && !t.revokedAt && (
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-destructive hover:text-destructive"
+                    className="shrink-0 text-destructive hover:text-destructive"
                     disabled={revokeToken.isPending}
                     onClick={() => {
                       if (confirm(`Revoke token "${t.label}"? This cannot be undone.`)) {
@@ -252,15 +261,23 @@ export function McpAccessCard({ projectId, canManage }: McpAccessCardProps) {
                 <div className="space-y-2">
                   <Label>Scopes</Label>
                   <div className="grid grid-cols-2 gap-2">
-                    {SCOPES.map((scope) => (
-                      <label key={scope} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={scopes.includes(scope)}
-                          onCheckedChange={(checked) => toggleScope(scope, checked === true)}
-                        />
-                        {scope}
-                      </label>
-                    ))}
+                    {SCOPES.map((scope) => {
+                      const allowed = isScopeAllowed(scope);
+                      return (
+                        <label
+                          key={scope}
+                          className={`flex items-center gap-2 text-sm ${allowed ? '' : 'text-muted-foreground'}`}
+                          title={allowed ? undefined : 'Your role does not allow this'}
+                        >
+                          <Checkbox
+                            checked={scopes.includes(scope)}
+                            disabled={!allowed}
+                            onCheckedChange={(checked) => toggleScope(scope, checked === true)}
+                          />
+                          {scope}
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-muted/40 px-3 py-3">

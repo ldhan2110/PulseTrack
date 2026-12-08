@@ -15,6 +15,7 @@ import { WorkflowEditor } from '@/components/workflow/WorkflowEditor';
 import { RepositorySettingsCard } from '@/components/settings/RepositorySettingsCard';
 import { AiConfigCard } from '@/components/settings/AiConfigCard';
 import { McpAccessCard } from '@/components/settings/McpAccessCard';
+import { mcpScopeAllowed } from '@/lib/mcpScopes';
 import { SkillsSection } from '@/components/settings/SkillsSection';
 import { ReportSettingsCard } from '@/components/settings/ReportSettingsCard';
 import { RolesPermissionsTab } from '@/components/settings/RolesPermissionsTab';
@@ -94,7 +95,7 @@ export function ProjectSettingsPage() {
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
           {canManage && <TabsTrigger value="workflow">Workflow</TabsTrigger>}
-          {canManage && <TabsTrigger value="ai">Agent</TabsTrigger>}
+          <TabsTrigger value="ai">Agent</TabsTrigger>
           {can('members', 'update') && <TabsTrigger value="roles">Roles & Permissions</TabsTrigger>}
           {canManage && <TabsTrigger value="wiki">Wiki</TabsTrigger>}
         </TabsList>
@@ -291,13 +292,16 @@ export function ProjectSettingsPage() {
           </TabsContent>
         )}
 
-        {canManage && (
-          <TabsContent value="ai" className="space-y-6 mt-6">
-            <AiConfigCard projectId={projectId} canManage={canManage} />
-            <McpAccessCard projectId={projectId} canManage={canManage} />
-            <SkillsSection projectId={projectId} canManage={canManage} />
-          </TabsContent>
-        )}
+        {/* Every member can mint their own MCP token; agent config and skills stay manager-only. */}
+        <TabsContent value="ai" className="space-y-6 mt-6">
+          {canManage && <AiConfigCard projectId={projectId} canManage={canManage} />}
+          <McpAccessCard
+            projectId={projectId}
+            canManage={canManage}
+            isScopeAllowed={(scope) => mcpScopeAllowed(scope, can)}
+          />
+          {canManage && <SkillsSection projectId={projectId} canManage={canManage} />}
+        </TabsContent>
 
         {can('members', 'update') && (
           <TabsContent value="roles" className="mt-6">
