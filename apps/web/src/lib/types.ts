@@ -1551,6 +1551,9 @@ export interface ReportColumn {
 
 export interface McpToken {
   id: string;
+  // The person every MCP action with this token is attributed to.
+  owner: { id: string; name: string | null; username: string };
+  isMine: boolean;
   label: string;
   scopes: string[];
   allowWrite: boolean;

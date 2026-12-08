@@ -8,6 +8,7 @@ import {
   DialogBody,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ZoomableImage } from '@/components/common/ZoomableImage';
 import { api } from '@/lib/api';
 import type { Attachment } from '@/lib/types';
 
@@ -53,10 +54,11 @@ export function ImagePreviewModal({
           {attachment.filename}
         </DialogTitle>
         <DialogBody className="p-0 flex flex-col items-center gap-4">
-        <img
+        <ZoomableImage
+          key={attachment.id}
           src={staticUrl}
           alt={attachment.filename}
-          className="max-w-[90vw] max-h-[82vh] object-contain rounded-md"
+          className="w-[75vw] h-[70vh]"
           onError={(e) => {
             (e.currentTarget as HTMLImageElement).style.display = 'none';
           }}

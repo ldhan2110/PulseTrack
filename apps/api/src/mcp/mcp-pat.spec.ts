@@ -30,7 +30,8 @@ function makePrisma(opts: {
       },
     },
     projectMember: {
-      findUnique: async () => (opts.member === undefined ? { id: 'm1' } : opts.member),
+      findUnique: async () =>
+        opts.member === undefined ? { id: 'm1', customRole: { isSystem: true, permissions: {} } } : opts.member,
     },
   };
 }
@@ -92,6 +93,28 @@ describe('McpPatGuard', () => {
       scopes: ['tasks:read'],
       tokenId: 't1',
     });
+  });
+});
+
+describe("McpPatGuard — scopes follow the owner's current role", () => {
+  const memberWith = (permissions: any) => ({ id: 'm1', customRole: { isSystem: false, permissions } });
+
+  it("drops scopes the owner's role no longer grants", async () => {
+    const prisma = makePrisma({
+      token: activeToken({ scopes: ['tasks:read', 'bugs:read', 'bugs:create'], allowWrite: true }),
+      member: memberWith({ tasks: { view: true }, bugs: { view: true, create: false } }),
+    });
+    const c = ctx(`Bearer ${RAW}`);
+    await expect(new McpPatGuard(prisma as any).canActivate(c)).resolves.toBe(true);
+    expect(c._req.mcpSession.scopes).toEqual(['tasks:read', 'bugs:read']);
+  });
+
+  it('keeps every scope for a system role', async () => {
+    const scopes = ['tasks:read', 'tasks:write', 'bugs:create'];
+    const prisma = makePrisma({ token: activeToken({ scopes }) });
+    const c = ctx(`Bearer ${RAW}`);
+    await new McpPatGuard(prisma as any).canActivate(c);
+    expect(c._req.mcpSession.scopes).toEqual(scopes);
   });
 });
 

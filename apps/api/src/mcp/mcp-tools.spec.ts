@@ -749,6 +749,10 @@ describe('MCP steers agents to uploadUrl instead of base64 images', () => {
       expect(d).toContain('uploadUrl');
       expect(d).toContain(".mcp.json').mcpServers.pulsetrack.headers.Authorization");
       expect(d).toMatch(/never printed/);
+      // Windows PowerShell: plain `curl` is Invoke-WebRequest, so the recipe must say curl.exe.
+      expect(d).toContain('curl.exe -sS -F "files=@');
+      expect(d).toContain('(Get-Content .mcp.json -Raw | ConvertFrom-Json).mcpServers.pulsetrack.headers.Authorization');
+      expect(d).toMatch(/must exist on disk/);
     }
   });
 });
