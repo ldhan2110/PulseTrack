@@ -8,6 +8,7 @@ import {
   DialogBody,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ZoomableImage } from '@/components/common/ZoomableImage';
 import { api } from '@/lib/api';
 import type { BugAttachment } from '@/lib/types';
 
@@ -115,10 +116,11 @@ export function BugEvidencePreviewModal({
 
           <div className="flex items-center justify-center px-10">
             {isImage(attachment.mimeType) && (
-              <img
+              <ZoomableImage
+                key={attachment.id}
                 src={staticUrl}
                 alt={attachment.filename}
-                className="max-w-[90vw] max-h-[82vh] object-contain rounded-md"
+                className="w-[70vw] h-[68vh]"
               />
             )}
             {isVideo(attachment.mimeType) && (

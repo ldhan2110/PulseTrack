@@ -17,6 +17,7 @@ export function useUploadBugAttachment(projectId: string, bugId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['bug-attachments', projectId, bugId] });
       void queryClient.invalidateQueries({ queryKey: ['bug', projectId, bugId] });
+      void queryClient.invalidateQueries({ queryKey: ['bug-by-key', projectId] });
       void queryClient.invalidateQueries({ queryKey: ['bug-history', projectId, bugId] });
       toast.success('File uploaded');
     },
@@ -33,6 +34,7 @@ export function useDeleteBugAttachment(projectId: string, bugId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['bug-attachments', projectId, bugId] });
       void queryClient.invalidateQueries({ queryKey: ['bug', projectId, bugId] });
+      void queryClient.invalidateQueries({ queryKey: ['bug-by-key', projectId] });
       void queryClient.invalidateQueries({ queryKey: ['bug-history', projectId, bugId] });
       toast.success('File deleted');
     },

@@ -5,6 +5,16 @@ import { toast } from 'sonner';
 import { useUploadBugAttachment, useDeleteBugAttachment } from '@/hooks/useBugAttachments';
 import { api } from '@/lib/api';
 import type { BugAttachment } from '@/lib/types';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { BugEvidencePreviewModal, isPreviewable } from './BugEvidencePreviewModal';
 
 interface BugAttachmentsProps {
@@ -32,6 +42,7 @@ export function BugAttachments({ projectId, bugId, attachments, canEdit }: BugAt
   const upload = useUploadBugAttachment(projectId, bugId);
   const deleteAttachment = useDeleteBugAttachment(projectId, bugId);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<BugAttachment | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -142,10 +153,11 @@ export function BugAttachments({ projectId, bugId, attachments, canEdit }: BugAt
                 {canEdit && (
                   <button
                     type="button"
+                    aria-label={`Delete ${att.filename}`}
                     className="absolute top-0.5 right-0.5 size-4 rounded-full bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-destructive"
                     onClick={(e) => {
                       e.stopPropagation();
-                      deleteAttachment.mutate(att.id);
+                      setPendingDelete(att);
                     }}
                   >
                     <X className="size-3" />
@@ -172,10 +184,11 @@ export function BugAttachments({ projectId, bugId, attachments, canEdit }: BugAt
               {canEdit && (
                 <button
                   type="button"
+                  aria-label={`Delete ${att.filename}`}
                   className="text-destructive hover:text-destructive/80 ml-1"
                   onClick={(e) => {
                     e.stopPropagation();
-                    deleteAttachment.mutate(att.id);
+                    setPendingDelete(att);
                   }}
                 >
                   <X className="size-3" />
@@ -185,6 +198,31 @@ export function BugAttachments({ projectId, bugId, attachments, canEdit }: BugAt
           ))}
         </div>
       )}
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(o) => { if (!o) setPendingDelete(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove Attachment</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete {pendingDelete?.filename}. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (pendingDelete) deleteAttachment.mutate(pendingDelete.id);
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <BugEvidencePreviewModal
         attachments={attachments}
