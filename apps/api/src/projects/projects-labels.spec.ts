@@ -43,6 +43,16 @@ describe('ProjectsService.setLabels', () => {
     ).rejects.toThrow(/Duplicate/);
   });
 
+  it('rejects names longer than 20 characters (after trimming)', async () => {
+    const { service } = setup([]);
+    await expect(
+      service.setLabels('p1', [{ name: 'x'.repeat(21), color: '#ffffff', isActive: true }]),
+    ).rejects.toThrow(/20 characters/);
+    await expect(
+      service.setLabels('p1', [{ name: ` ${'x'.repeat(20)} `, color: '#ffffff', isActive: true }]),
+    ).resolves.toBeDefined();
+  });
+
   it('rejects ids from another project', async () => {
     const { service } = setup([{ id: 'l1', name: 'A' }]);
     await expect(

@@ -41,6 +41,8 @@ describe('validateLabelRows', () => {
   it('rejects empty names, bad colors and duplicate active names', () => {
     expect(validateLabelRows([{ name: ' ', color: '#000000', isActive: true }])).toMatch(/empty/);
     expect(validateLabelRows([{ name: 'A', color: 'red', isActive: true }])).toMatch(/Invalid color/);
+    expect(validateLabelRows([{ name: 'x'.repeat(21), color: '#000000', isActive: true }])).toMatch(/max 20/);
+    expect(validateLabelRows([{ name: 'x'.repeat(20), color: '#000000', isActive: true }])).toBeNull();
     expect(
       validateLabelRows([
         { name: 'A', color: '#000000', isActive: true },

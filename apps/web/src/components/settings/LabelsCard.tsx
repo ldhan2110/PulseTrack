@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { api } from '@/lib/api';
 import { useLabels } from '@/hooks/useLabels';
-import { DEFAULT_LABEL_COLOR, HEX_COLOR_RE, labelsQueryKey, validateLabelRows } from '@/lib/labels';
+import { DEFAULT_LABEL_COLOR, HEX_COLOR_RE, LABEL_NAME_MAX, labelsQueryKey, validateLabelRows } from '@/lib/labels';
 import type { ProjectLabel, SetLabelItem } from '@/lib/types';
 import { LabelChip } from '@/components/labels/LabelChip';
 
@@ -169,6 +169,7 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
                 />
                 <Input
                   aria-label="Label name"
+                  maxLength={LABEL_NAME_MAX}
                   placeholder="Label name"
                   value={row.name}
                   onChange={(e) => update(row.key, { name: e.target.value })}

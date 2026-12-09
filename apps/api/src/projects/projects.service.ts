@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { LABEL_NAME_MAX } from '../labels/label-assign.util';
 import { WorkflowService } from '../workflow/workflow.service';
 import { SYSTEM_ROLE_PERMISSIONS, DEFAULT_MEMBER_PERMISSIONS } from '../auth/permissions';
 import { CreateProjectDto } from './dto/create-project.dto';
@@ -472,8 +473,8 @@ export class ProjectsService {
     if (cleaned.some((l) => !l.name)) {
       throw new BadRequestException('Label name cannot be empty');
     }
-    if (cleaned.some((l) => l.name.length > 50)) {
-      throw new BadRequestException('Label name must be 50 characters or fewer');
+    if (cleaned.some((l) => l.name.length > LABEL_NAME_MAX)) {
+      throw new BadRequestException(`Label name must be ${LABEL_NAME_MAX} characters or fewer`);
     }
     if (cleaned.some((l) => !/^#[0-9a-f]{6}$/.test(l.color ?? ''))) {
       throw new BadRequestException('Label color must be a hex color like #3b82f6');

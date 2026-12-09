@@ -4,9 +4,11 @@ import {
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { LABEL_NAME_MAX } from '../../labels/label-assign.util';
 
 export class LabelItemDto {
   @IsOptional()
@@ -14,6 +16,7 @@ export class LabelItemDto {
   id?: string;
 
   @IsString()
+  @MaxLength(LABEL_NAME_MAX + 10) // loose pre-trim bound; the service enforces the trimmed limit
   name: string;
 
   @IsString()

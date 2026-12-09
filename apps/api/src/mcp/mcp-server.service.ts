@@ -18,6 +18,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import type { McpSession } from './mcp-pat.guard';
 import { signUploadTicket, type UploadKind } from './mcp-upload-ticket';
+import { LABEL_NAME_MAX } from '../labels/label-assign.util';
 
 const TASKS_READ = 'tasks:read';
 const TASKS_WRITE = 'tasks:write';
@@ -155,7 +156,7 @@ export interface McpToolDef {
 }
 
 // Label names (see list_labels). On update, the list replaces all labels; [] clears them.
-const LABELS_ARG = z.array(z.string().min(1).max(50)).max(20).optional();
+const LABELS_ARG = z.array(z.string().min(1).max(LABEL_NAME_MAX)).max(20).optional();
 
 export function requireScope(session: McpSession, scope: string): void {
   if (!session.scopes.includes(scope)) {

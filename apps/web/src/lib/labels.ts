@@ -16,6 +16,9 @@ export function ticketLabelIds(t: { labels?: TicketLabelLink[] | null } | null |
 
 export const DEFAULT_LABEL_COLOR = '#3b82f6';
 
+/** Max label name length (after trimming). Keep in sync with apps/api/src/labels/label-assign.util.ts. */
+export const LABEL_NAME_MAX = 20;
+
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export const labelsQueryKey = (projectId: string) => ['labels', projectId] as const;
@@ -63,6 +66,7 @@ export function validateLabelRows(rows: SetLabelItem[]): string | null {
   for (const r of rows) {
     const name = r.name.trim();
     if (!name) return 'Label names cannot be empty';
+    if (name.length > LABEL_NAME_MAX) return `"${name}" is too long (max ${LABEL_NAME_MAX} characters)`;
     if (!HEX_COLOR_RE.test(r.color)) return `Invalid color for "${name}" (use #rrggbb)`;
     // Names are unique per project across active and inactive labels (DB unique index).
     const k = name.toLowerCase();

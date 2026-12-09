@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 
+/** Max label name length (after trimming). Keep in sync with apps/web/src/lib/labels.ts. */
+export const LABEL_NAME_MAX = 20;
+
 /** Minimal Prisma surface needed here — works with the client or an interactive tx. */
 type LabelDb = {
   projectLabel: {
