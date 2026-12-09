@@ -34,6 +34,8 @@ import { useCreateBug } from '@/hooks/useBugs';
 import { ReproStepsList } from '@/components/bugs/ReproStepsList';
 import type { BugSeverity, Member } from '@/lib/types';
 import { useAuth } from '@/auth/useAuth';
+import { LabelSelect } from '@/components/labels/LabelSelect';
+import { useLabels } from '@/hooks/useLabels';
 
 // FieldGroup + Field composition per shadcn skill rules
 function FieldGroup({ children }: { children: React.ReactNode }) {
@@ -102,6 +104,8 @@ export function CreateBugDialog({
   const [ownerId, setOwnerId] = useState<string>('');
   const [assigneeOpen, setAssigneeOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
+  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const { data: projectLabels = [] } = useLabels(open ? projectId : undefined);
   const [errors, setErrors] = useState<FormErrors>({});
 
   const assigneeLabel = useMemo(() => {
@@ -124,6 +128,7 @@ export function CreateBugDialog({
     setExpectedResult('');
     setActualResult('');
     setEnvironment('');
+    setLabelIds([]);
     setAssigneeId('');
     setOwnerId('');
     setErrors({});
@@ -161,6 +166,7 @@ export function CreateBugDialog({
         assigneeId: assigneeId || undefined,
         ownerId: ownerId || undefined,
         reproSteps: reproSteps.length > 0 ? reproSteps : undefined,
+        labelIds: labelIds.length > 0 ? labelIds : undefined,
       },
       {
         onSuccess: () => {
@@ -264,6 +270,11 @@ export function CreateBugDialog({
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
               />
+            </Field>
+
+            <Field>
+              <FieldLabel>Labels</FieldLabel>
+              <LabelSelect labels={projectLabels} value={labelIds} onChange={setLabelIds} />
             </Field>
 
             <Field>

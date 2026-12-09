@@ -10,6 +10,8 @@ import { Search, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { BugSeverity, Member } from '@/lib/types';
 import { useWorkflow } from '@/hooks/useWorkflow';
+import { useLabels } from '@/hooks/useLabels';
+import { LabelFilterPopover } from '@/components/tasks/TaskFilters';
 
 const SEVERITY_OPTIONS: { value: BugSeverity; label: string }[] = [
   { value: 'CRITICAL', label: 'Critical' },
@@ -46,6 +48,7 @@ export function BugFilters({
   members,
 }: BugFiltersProps) {
   const { data: workflow } = useWorkflow(projectId, 'BUG');
+  const { data: labels = [] } = useLabels(projectId);
   const [searchValue, setSearchValue] = useState(globalFilter);
   const [assigneeSearch, setAssigneeSearch] = useState('');
   const [ownerSearch, setOwnerSearch] = useState('');
@@ -88,6 +91,7 @@ export function BugFilters({
   const selectedAssignees = (getFilterValue('assigneeId') as string[] | undefined) ?? [];
   const selectedOwners = (getFilterValue('ownerId') as string[] | undefined) ?? [];
   const selectedReporters = (getFilterValue('reporterId') as string[] | undefined) ?? [];
+  const selectedLabels = (getFilterValue('labels') as string[] | undefined) ?? [];
 
   const hasAnyFilter =
     selectedSeverities.length > 0 ||
@@ -95,6 +99,7 @@ export function BugFilters({
     selectedAssignees.length > 0 ||
     selectedOwners.length > 0 ||
     selectedReporters.length > 0 ||
+    selectedLabels.length > 0 ||
     searchValue !== '';
 
   const clearAllFilters = () => {
@@ -143,6 +148,14 @@ export function BugFilters({
     setFilterValue('reporterId', current.length > 0 ? current : undefined);
   };
 
+  const toggleLabel = (labelId: string) => {
+    const current = [...selectedLabels];
+    const idx = current.indexOf(labelId);
+    if (idx >= 0) current.splice(idx, 1);
+    else current.push(labelId);
+    setFilterValue('labels', current.length > 0 ? current : undefined);
+  };
+
   return (
     <div className="flex items-center gap-2 flex-wrap">
       {/* Search */}
@@ -155,6 +168,11 @@ export function BugFilters({
           className="pl-8 h-8 w-[200px] text-sm"
         />
       </div>
+
+      {/* Label filter */}
+      {labels.length > 0 && (
+        <LabelFilterPopover labels={labels} selected={selectedLabels} onToggle={toggleLabel} />
+      )}
 
       {/* Severity filter */}
       <Popover>

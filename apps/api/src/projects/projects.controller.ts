@@ -28,6 +28,7 @@ import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { SetDefaultWatchersDto } from './dto/set-default-watchers.dto';
 import { SetTaskTypesDto } from './dto/set-task-types.dto';
 import { SetTaskCategoriesDto } from './dto/set-task-categories.dto';
+import { SetLabelsDto } from './dto/set-labels.dto';
 
 @Controller('projects')
 @UseGuards(JwtAuthGuard)
@@ -142,6 +143,34 @@ export class ProjectsController {
     @Body() dto: SetTaskCategoriesDto,
   ) {
     return this.projectsService.setTaskCategories(projectId, dto.categories);
+  }
+
+  @Get(':projectId/labels')
+  @UseGuards(ProjectRolesGuard)
+  @RequirePermission('projectSettings', 'view')
+  getLabels(@Param('projectId') projectId: string) {
+    return this.projectsService.getLabels(projectId);
+  }
+
+  @Put(':projectId/labels')
+  @UseGuards(ProjectRolesGuard)
+  @RequirePermission('projectSettings', 'update')
+  setLabels(
+    @Req() req: any,
+    @Param('projectId') projectId: string,
+    @Body() dto: SetLabelsDto,
+  ) {
+    return this.projectsService.setLabels(projectId, dto.labels, req.user.id);
+  }
+
+  @Delete(':projectId/labels/:labelId')
+  @UseGuards(ProjectRolesGuard)
+  @RequirePermission('projectSettings', 'update')
+  deleteLabel(
+    @Param('projectId') projectId: string,
+    @Param('labelId') labelId: string,
+  ) {
+    return this.projectsService.deleteLabel(projectId, labelId);
   }
 
   @Post(':projectId/avatar')

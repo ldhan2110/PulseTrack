@@ -11,7 +11,8 @@ export type FieldKey =
   | 'plannedStartDate'
   | 'plannedEndDate'
   | 'actualStartDate'
-  | 'actualEndDate';
+  | 'actualEndDate'
+  | 'labels';
 
 export type FieldConfig = Partial<Record<FieldKey, boolean>>;
 
@@ -34,6 +35,7 @@ export const FIELD_DEFS: FieldDef[] = [
   { key: 'plannedEndDate', label: 'Planned end date' },
   { key: 'actualStartDate', label: 'Actual start date' },
   { key: 'actualEndDate', label: 'Actual end date' },
+  { key: 'labels', label: 'Labels' },
 ];
 
 // Missing config or missing key => visible (default-on).

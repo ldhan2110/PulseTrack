@@ -8,6 +8,8 @@ import {
   Max,
   MaxLength,
   ValidateIf,
+  IsArray,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Priority } from '@prisma/client';
 
@@ -99,4 +101,10 @@ export class UpdateTaskDto {
   @Min(0)
   @Max(100)
   progress?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  labelIds?: string[];
 }

@@ -8,6 +8,7 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => mobile }));
 vi.mock('@/hooks/useProjects', () => ({ useProject: () => ({ data: { fieldConfig: null } }) }));
 vi.mock('@/hooks/useTasks', () => ({ useUpdateTaskStatus: () => ({ mutate: vi.fn() }) }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('@/hooks/useLabels', () => ({ useLabels: () => ({ data: [] }) }));
 // TaskFilters is desktop-only chrome with its own deps — stub it out
 vi.mock('./TaskFilters', () => ({
   TaskFilters: () => null,

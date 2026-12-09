@@ -18,6 +18,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import type { McpSession } from './mcp-pat.guard';
 import { signUploadTicket, type UploadKind } from './mcp-upload-ticket';
+import { LABEL_NAME_MAX } from '../labels/label-assign.util';
 
 const TASKS_READ = 'tasks:read';
 const TASKS_WRITE = 'tasks:write';
@@ -153,6 +154,9 @@ export interface McpToolDef {
   inputSchema: ZodRawShape;
   handler: (args: any) => Promise<{ content: { type: 'text'; text: string }[] }>;
 }
+
+// Label names (see list_labels). On update, the list replaces all labels; [] clears them.
+const LABELS_ARG = z.array(z.string().min(1).max(LABEL_NAME_MAX)).max(20).optional();
 
 export function requireScope(session: McpSession, scope: string): void {
   if (!session.scopes.includes(scope)) {
@@ -296,6 +300,17 @@ export class McpServerService {
     return bug;
   }
 
+  // Map label names (case-insensitive) to this project's label ids; unknown names are an error.
+  private async resolveLabelIds(session: McpSession, names: string[]): Promise<string[]> {
+    const all = await this.projects.getLabels(session.projectId);
+    const byName = new Map(all.map((l) => [l.name.toLowerCase(), l.id]));
+    const unknown = names.filter((n) => !byName.has(n.trim().toLowerCase()));
+    if (unknown.length) {
+      throw new Error(`Unknown label(s): ${unknown.join(', ')} (see list_labels)`);
+    }
+    return names.map((n) => byName.get(n.trim().toLowerCase())!);
+  }
+
   // Throws unless userId is a member of the token's project.
   private async assertMember(session: McpSession, userId: string, field: string) {
     const member = await this.prisma.projectMember.findUnique({
@@ -401,6 +416,16 @@ export class McpServerService {
         },
       },
       {
+        name: 'list_labels',
+        description:
+          "List this project's labels (name, color, isActive). Pass label names as `labels` when creating or updating a task or bug. Inactive labels cannot be newly applied.",
+        inputSchema: {},
+        handler: async () => {
+          if (!session.scopes.includes(TASKS_READ)) requireScope(session, BUGS_READ);
+          return json(await this.projects.getLabels(session.projectId));
+        },
+      },
+      {
         name: 'list_project_members',
         description: "List this project's members. Use a member's userId as assigneeId when creating or updating a task.",
         inputSchema: {},
@@ -478,10 +503,12 @@ export class McpServerService {
           reproSteps: z
             .array(z.object({ position: z.number().int().min(0), content: z.string().max(2000) }))
             .optional(),
+          labels: LABELS_ARG,
           attachments: INLINE_EVIDENCE,
         },
-        handler: async ({ attachments, ...dto }) => {
+        handler: async ({ attachments, labels, ...rest }) => {
           requireScope(session, BUGS_CREATE);
+          const dto = labels ? { ...rest, labelIds: await this.resolveLabelIds(session, labels) } : rest;
           if (attachments?.length) requireScope(session, BUGS_ATTACH);
           const evidence = decodeInlineEvidence(attachments);
           if (dto.assigneeId) await this.assertMember(session, dto.assigneeId, 'assigneeId');
@@ -522,10 +549,12 @@ export class McpServerService {
           reproSteps: z
             .array(z.object({ position: z.number().int().min(0), content: z.string().max(2000) }))
             .optional(),
+          labels: LABELS_ARG,
         },
-        handler: async ({ id, bugKey, ...dto }) => {
+        handler: async ({ id, bugKey, labels, ...rest }) => {
           requireScope(session, BUGS_WRITE);
           const bug = await this.resolveBug(session, id, bugKey);
+          const dto = labels ? { ...rest, labelIds: await this.resolveLabelIds(session, labels) } : rest;
           if (dto.assigneeId) await this.assertMember(session, dto.assigneeId, 'assigneeId');
           if (dto.ownerId) await this.assertMember(session, dto.ownerId, 'ownerId');
           if (dto.workflowStatusId !== undefined) {
@@ -586,10 +615,12 @@ export class McpServerService {
           plannedEndDate: z.string().optional(),
           actualStartDate: z.string().optional(),
           actualEndDate: z.string().optional(),
+          labels: LABELS_ARG,
           attachments: INLINE_EVIDENCE,
         },
-        handler: async ({ attachments, ...dto }) => {
+        handler: async ({ attachments, labels, ...rest }) => {
           requireScope(session, TASKS_WRITE);
+          const dto = labels ? { ...rest, labelIds: await this.resolveLabelIds(session, labels) } : rest;
           if (attachments?.length) requireScope(session, TASKS_ATTACH);
           const evidence = decodeInlineEvidence(attachments);
           const task = await this.tasks.create(session.projectId, session.userId, dto);
@@ -607,7 +638,7 @@ export class McpServerService {
       },
       {
         name: 'update_task',
-        description: 'Update a task by id or taskKey (e.g. AXC-1). Provide exactly one.',
+        description: 'Update a task by id or taskKey (e.g. AXC-1). Provide exactly one. Pass `labels` (names from list_labels) to replace all labels; [] clears them.',
         inputSchema: {
           id: z.string().optional(),
           taskKey: z.string().optional(),
@@ -622,10 +653,12 @@ export class McpServerService {
           priority: PRIORITY.nullable().optional(),
           estimatedMinutes: z.number().int().min(1).nullable().optional(),
           progress: z.number().int().min(0).max(100).optional(),
+          labels: LABELS_ARG,
         },
-        handler: async ({ id, taskKey, ...dto }) => {
+        handler: async ({ id, taskKey, labels, ...rest }) => {
           requireScope(session, TASKS_WRITE);
           const task = await this.resolveTask(session, id, taskKey);
+          const dto = labels ? { ...rest, labelIds: await this.resolveLabelIds(session, labels) } : rest;
           return json(await this.tasks.update(task.id, dto, session.userId));
         },
       },

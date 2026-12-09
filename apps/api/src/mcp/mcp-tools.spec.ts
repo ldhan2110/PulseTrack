@@ -127,12 +127,23 @@ function makeServices() {
   const bugAttachments = {
     create: vi.fn(async (bugId: string, uploaderId: string, file: any) => ({ id: `batt-${file.filename}`, bugId, uploaderId })),
   };
+  // p1 labels: Frontend (active), Legacy (inactive).
+  const projects = {
+    getLabels: vi.fn(async (projectId: string) =>
+      projectId === 'p1'
+        ? [
+            { id: 'lbl-fe', projectId, name: 'Frontend', color: '#3b82f6', isActive: true },
+            { id: 'lbl-old', projectId, name: 'Legacy', color: '#999999', isActive: false },
+          ]
+        : [],
+    ),
+  };
   const svc = new McpServerService(
     tasks as any, bugs as any, testCases as any, timeLogs as any, testModules as any,
-    {} as any, testExecutions as any, attachments as any, prisma as any, comments as any,
+    projects as any, testExecutions as any, attachments as any, prisma as any, comments as any,
     bugAttachments as any,
   );
-  return { svc, tasks, bugs, timeLogs, testExecutions, comments, attachments, bugAttachments };
+  return { svc, tasks, bugs, timeLogs, testExecutions, comments, attachments, bugAttachments, projects };
 }
 
 const ALL_SCOPES = ['tasks:read', 'bugs:read', 'bugs:create', 'bugs:write', 'tasks:write', 'tasks:logtime', 'testcases:read', 'testcases:write', 'testexec:read', 'testexec:write'];
@@ -358,7 +369,7 @@ describe('MCP write tools', () => {
     expect(names).toEqual([
       'add_bug_comment', 'add_task_comment', 'attach_result_file', 'attach_task_file', 'create_bug', 'create_task', 'create_test_case', 'create_test_execution',
       'get_bug', 'get_task', 'get_test_case', 'get_test_execution',
-      'list_bug_comments', 'list_bug_statuses', 'list_bugs', 'list_project_members', 'list_task_comments', 'list_task_types', 'list_tasks',
+      'list_bug_comments', 'list_bug_statuses', 'list_bugs', 'list_labels', 'list_project_members', 'list_task_comments', 'list_task_types', 'list_tasks',
       'list_test_cases', 'list_test_executions', 'list_test_modules',
       'log_time', 'update_bug', 'update_execution_result', 'update_task', 'update_test_case',
     ]);
@@ -776,5 +787,33 @@ describe('publicBaseUrl', () => {
   it('falls back to Host + request protocol, or undefined without a host', () => {
     expect(publicBaseUrl(req({ host: 'localhost:3000' }))).toBe('http://localhost:3000');
     expect(publicBaseUrl(req({}))).toBeUndefined();
+  });
+});
+
+describe('MCP labels', () => {
+  it('list_labels works with tasks:read or bugs:read, not without', async () => {
+    const { svc } = makeServices();
+    const res = await tool(svc, session(['bugs:read']), 'list_labels').handler({});
+    expect(JSON.parse(res.content[0].text).map((l: any) => l.name)).toEqual(['Frontend', 'Legacy']);
+    await expect(tool(svc, session(['tasks:read']), 'list_labels').handler({})).resolves.toBeDefined();
+    await expect(tool(svc, session(['testcases:read']), 'list_labels').handler({})).rejects.toThrow(/scope/);
+  });
+
+  it('update_task maps label names (case-insensitive) to ids', async () => {
+    const { svc } = makeServices();
+    const res = await tool(svc, session(['tasks:write']), 'update_task').handler({ id: 'task1', labels: ['frontend'] });
+    const out = JSON.parse(res.content[0].text);
+    expect(out.labelIds).toEqual(['lbl-fe']);
+    expect(out.labels).toBeUndefined();
+  });
+
+  it('create_bug passes labelIds and rejects unknown names', async () => {
+    const { svc, bugs } = makeServices();
+    await tool(svc, session(['bugs:create']), 'create_bug').handler({ title: 'Broken', severity: 'HIGH', labels: ['Frontend'] });
+    expect(bugs.create.mock.calls[0][2].labelIds).toEqual(['lbl-fe']);
+    await expect(
+      tool(svc, session(['bugs:write']), 'update_bug').handler({ id: 'bug1', labels: ['Nope'] }),
+    ).rejects.toThrow('Unknown label(s): Nope');
+    expect(bugs.update).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,8 @@ import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Bug, BugSeverity } from '@/lib/types';
+import { LabelChipList } from '@/components/labels/LabelChip';
+import { ticketLabels, labelFilterFn } from '@/lib/labels';
 
 function getInitials(name: string): string {
   return name
@@ -275,6 +277,15 @@ export function BugsTable({
         },
         size: 140,
         filterFn: bugReporterFilterFn,
+        enableColumnFilter: true,
+      },
+      {
+        accessorKey: 'labels',
+        header: 'Labels',
+        cell: ({ row }) => <LabelChipList labels={ticketLabels(row.original)} max={2} />,
+        size: 160,
+        enableSorting: false,
+        filterFn: labelFilterFn,
         enableColumnFilter: true,
       },
       {

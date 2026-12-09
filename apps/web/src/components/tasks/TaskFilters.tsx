@@ -8,7 +8,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Search, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Task, WorkflowStatus, Member, Sprint } from '@/lib/types';
+import type { Task, WorkflowStatus, Member, Sprint, ProjectLabel } from '@/lib/types';
+import { ticketLabelIds, labelFilterFn, NO_LABEL } from '@/lib/labels';
 
 function getInitials(name: string): string {
   return name
@@ -25,6 +26,7 @@ interface TaskFiltersProps {
   members: Member[];
   sprints: Sprint[];
   workflowStatuses?: WorkflowStatus[];
+  labels?: ProjectLabel[];
   globalFilter: string;
   onGlobalFilterChange: (value: string) => void;
 }
@@ -34,6 +36,7 @@ export function TaskFilters({
   members,
   sprints,
   workflowStatuses = [],
+  labels = [],
   globalFilter,
   onGlobalFilterChange,
 }: TaskFiltersProps) {
@@ -61,17 +64,20 @@ export function TaskFilters({
   const assigneeColumn = table.getColumn('assigneeId');
   const sprintColumn = table.getColumn('sprintId');
   const progressColumn = table.getColumn('progress');
+  const labelsColumn = table.getAllLeafColumns().find((c) => c.id === 'labels');
 
   const selectedStatuses = (statusColumn?.getFilterValue() as string[] | undefined) ?? [];
   const selectedAssignees = (assigneeColumn?.getFilterValue() as string[] | undefined) ?? [];
   const selectedSprint = (sprintColumn?.getFilterValue() as string | undefined) ?? '';
   const selectedProgress = (progressColumn?.getFilterValue() as string[] | undefined) ?? [];
+  const selectedLabels = (labelsColumn?.getFilterValue() as string[] | undefined) ?? [];
 
   const hasAnyFilter =
     selectedStatuses.length > 0 ||
     selectedAssignees.length > 0 ||
     selectedSprint !== '' ||
     selectedProgress.length > 0 ||
+    selectedLabels.length > 0 ||
     searchValue !== '';
 
   const clearAllFilters = () => {
@@ -79,6 +85,7 @@ export function TaskFilters({
     assigneeColumn?.setFilterValue(undefined);
     sprintColumn?.setFilterValue(undefined);
     progressColumn?.setFilterValue(undefined);
+    labelsColumn?.setFilterValue(undefined);
     setSearchValue('');
     onGlobalFilterChange('');
   };
@@ -109,6 +116,14 @@ export function TaskFilters({
     if (idx >= 0) current.splice(idx, 1);
     else current.push(range);
     progressColumn?.setFilterValue(current.length > 0 ? current : undefined);
+  };
+
+  const toggleLabel = (labelId: string) => {
+    const current = [...selectedLabels];
+    const idx = current.indexOf(labelId);
+    if (idx >= 0) current.splice(idx, 1);
+    else current.push(labelId);
+    labelsColumn?.setFilterValue(current.length > 0 ? current : undefined);
   };
 
   return (
@@ -166,6 +181,11 @@ export function TaskFilters({
             </div>
           </PopoverContent>
         </Popover>
+      )}
+
+      {/* Label filter */}
+      {labelsColumn && labels.length > 0 && (
+        <LabelFilterPopover labels={labels} selected={selectedLabels} onToggle={toggleLabel} />
       )}
 
       {/* Assignee filter */}
@@ -372,6 +392,55 @@ export function TaskFilters({
   );
 }
 
+interface LabelFilterPopoverProps {
+  labels: ProjectLabel[];
+  selected: string[];
+  onToggle: (labelId: string) => void;
+}
+
+/** Multi-select label filter; shared by the task and bug filter bars. */
+export function LabelFilterPopover({ labels, selected, onToggle }: LabelFilterPopoverProps) {
+  // Inactive labels only show while selected, so they can be cleared.
+  const options = labels.filter((l) => l.isActive || selected.includes(l.id));
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn('h-8 gap-1.5', selected.length > 0 && 'border-primary')}
+        >
+          Labels
+          {selected.length > 0 && (
+            <Badge variant="secondary" className="size-5 p-0 flex items-center justify-center text-[10px] rounded-full">
+              {selected.length}
+            </Badge>
+          )}
+          <ChevronDown className="size-3.5 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-52 p-2" align="start">
+        <div className="flex flex-col gap-1 max-h-60 overflow-y-auto">
+          <label className="flex items-center gap-2 cursor-pointer rounded px-2 py-1.5 hover:bg-muted text-sm">
+            <Checkbox checked={selected.includes(NO_LABEL)} onCheckedChange={() => onToggle(NO_LABEL)} />
+            <span className="text-muted-foreground">No label</span>
+          </label>
+          {options.map((l) => (
+            <label
+              key={l.id}
+              className="flex items-center gap-2 cursor-pointer rounded px-2 py-1.5 hover:bg-muted text-sm"
+            >
+              <Checkbox checked={selected.includes(l.id)} onCheckedChange={() => onToggle(l.id)} />
+              <span className="inline-block size-2 rounded-full shrink-0" style={{ backgroundColor: l.color }} />
+              <span className="truncate">{l.name}</span>
+            </label>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // Custom filter functions for use with TanStack Table
 export const statusFilterFn = (row: { getValue: (id: string) => unknown }, columnId: string, filterValue: string[]) => {
   if (!filterValue || filterValue.length === 0) return true;
@@ -433,6 +502,10 @@ export function matchesFilters(
       case 'progress': {
         const progress = task.progress ?? 0;
         if (!progressFilterFn({ getValue: () => progress }, id, value as string[])) return false;
+        break;
+      }
+      case 'labels': {
+        if (!labelFilterFn({ getValue: () => ticketLabelIds(task) }, id, value as string[])) return false;
         break;
       }
     }

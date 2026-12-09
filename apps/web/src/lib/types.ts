@@ -256,6 +256,7 @@ export interface Task {
   actualStartDate?: string | null;
   actualEndDate?: string | null;
   progress?: number;
+  labels?: TicketLabelLink[];
 }
 
 export interface AcceptanceCriteria {
@@ -283,6 +284,7 @@ export interface CreateTaskPayload {
   estimatedMinutes?: number;
   taskTypeId?: string;
   taskCategoryId?: string;
+  labelIds?: string[];
 }
 
 export interface UpdateTaskPayload {
@@ -304,6 +306,7 @@ export interface UpdateTaskPayload {
   actualEndDate?: string | null;
   estimatedMinutes?: number | null;
   progress?: number;
+  labelIds?: string[];
 }
 
 export interface CreateTimeLogPayload {
@@ -397,6 +400,7 @@ export interface Bug {
   reporter?: User;
   reproSteps?: BugReproStep[];
   attachments?: BugAttachment[];
+  labels?: TicketLabelLink[];
 }
 
 // ─── AI Bug Fix ───────────────────────────────────────────────────────────────
@@ -438,6 +442,7 @@ export interface CreateBugPayload {
   assigneeId?: string;
   ownerId?: string;
   reproSteps?: { position: number; content: string }[];
+  labelIds?: string[];
 }
 
 export interface UpdateBugPayload {
@@ -452,6 +457,7 @@ export interface UpdateBugPayload {
   ownerId?: string | null;
   workflowStatusId?: string;
   reproSteps?: { position: number; content: string }[];
+  labelIds?: string[];
 }
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
@@ -602,6 +608,7 @@ export interface SavedFilterData {
   assignees?: string[];
   sprint?: string;
   progress?: string[];
+  labels?: string[];
   search?: string;
 }
 
@@ -1498,6 +1505,31 @@ export interface TaskType {
   position: number;
   isActive: boolean;
   createdAt: string;
+}
+
+export interface ProjectLabel {
+  id: string;
+  projectId: string;
+  name: string;
+  color: string; // "#rrggbb"
+  position: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Usage counts (GET /labels only). */
+  _count?: { tasks: number; bugs: number };
+}
+
+/** Join row as returned by the API on tasks and bugs: `labels: { label }[]`. */
+export interface TicketLabelLink {
+  label: ProjectLabel;
+}
+
+export interface SetLabelItem {
+  id?: string;
+  name: string;
+  color: string;
+  isActive: boolean;
 }
 
 export interface TaskCategory {

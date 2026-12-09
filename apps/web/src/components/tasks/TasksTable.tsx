@@ -35,6 +35,9 @@ import { TaskCard } from './TaskCard';
 import { TaskProgressBar } from './TaskProgressBar';
 import { getParentProgress } from './task-progress-utils';
 import { TaskFilters, statusFilterFn, assigneeFilterFn, sprintFilterFn, progressFilterFn, matchesFilters } from './TaskFilters';
+import { LabelChipList } from '@/components/labels/LabelChip';
+import { useLabels } from '@/hooks/useLabels';
+import { ticketLabels, labelFilterFn } from '@/lib/labels';
 import { useUpdateTaskStatus } from '@/hooks/useTasks';
 import { useProject } from '@/hooks/useProjects';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -51,6 +54,7 @@ const COLUMN_FIELD: Record<string, FieldKey> = {
   storyPoints: 'storyPoints',
   sprintId: 'sprint',
   plannedEndDate: 'plannedEndDate',
+  labels: 'labels',
 };
 
 type ProcessedTask = Task & { _promotedFromParent?: Task };
@@ -132,6 +136,7 @@ export function TasksTable({
   const updateTaskStatus = useUpdateTaskStatus(projectId);
   const { data: project } = useProject(projectId);
   const fieldConfig = project?.fieldConfig;
+  const { data: projectLabels = [] } = useLabels(projectId);
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -339,6 +344,15 @@ export function TasksTable({
         enableColumnFilter: true,
       },
       {
+        accessorKey: 'labels',
+        header: 'Labels',
+        enableSorting: false,
+        cell: ({ row }) => <LabelChipList labels={ticketLabels(row.original)} max={2} />,
+        size: 160,
+        filterFn: labelFilterFn,
+        enableColumnFilter: true,
+      },
+      {
         accessorKey: 'storyPoints',
         header: ({ column }) => <SortHeader label="Points" column={column} />,
         cell: ({ row }) => (
@@ -536,6 +550,7 @@ export function TasksTable({
         members={members}
         sprints={sprints}
         workflowStatuses={workflowStatuses}
+        labels={projectLabels}
         globalFilter={globalFilter}
         onGlobalFilterChange={setGlobalFilter}
       />

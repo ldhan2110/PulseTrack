@@ -18,6 +18,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     getTaskTypes: () => Promise.resolve([{ id: 't1', name: 'Bug', isActive: true }]),
     getTaskCategories: () => Promise.resolve([{ id: 'c1', name: 'Design', isActive: true }]),
+    getLabels: () => Promise.resolve([]),
   },
 }));
 

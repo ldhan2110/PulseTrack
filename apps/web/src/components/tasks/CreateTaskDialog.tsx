@@ -34,6 +34,8 @@ import { cn } from '@/lib/utils';
 import { useCreateTask } from '@/hooks/useTasks';
 import { useProject } from '@/hooks/useProjects';
 import { isFieldVisible } from '@/lib/fieldConfig';
+import { LabelSelect } from '@/components/labels/LabelSelect';
+import { useLabels } from '@/hooks/useLabels';
 import type { Member, Sprint, Priority } from '@/lib/types';
 
 // FieldGroup + Field composition per shadcn skill rules
@@ -114,6 +116,8 @@ export function CreateTaskDialog({
   const [priority, setPriority] = useState<Priority | ''>('');
   const [taskTypeId, setTaskTypeId] = useState<string>('');
   const [taskCategoryId, setTaskCategoryId] = useState<string>('');
+  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const { data: projectLabels = [] } = useLabels(open ? projectId : undefined);
   const [errors, setErrors] = useState<FormErrors>({});
   const [assigneeOpen, setAssigneeOpen] = useState(false);
 
@@ -151,6 +155,7 @@ export function CreateTaskDialog({
     setPriority('');
     setTaskTypeId('');
     setTaskCategoryId('');
+    setLabelIds([]);
     setErrors({});
   };
 
@@ -196,6 +201,7 @@ export function CreateTaskDialog({
         priority: priority || undefined,
         taskTypeId: taskTypeId || undefined,
         taskCategoryId: taskCategoryId || undefined,
+        labelIds: labelIds.length > 0 ? labelIds : undefined,
       },
       {
         onSuccess: () => {
@@ -430,6 +436,13 @@ export function CreateTaskDialog({
               </Field>
               )}
             </div>
+
+            {isFieldVisible(cfg, 'labels') && (
+            <Field>
+              <FieldLabel>Labels</FieldLabel>
+              <LabelSelect labels={projectLabels} value={labelIds} onChange={setLabelIds} />
+            </Field>
+            )}
           </FieldGroup>
           </DialogBody>
 

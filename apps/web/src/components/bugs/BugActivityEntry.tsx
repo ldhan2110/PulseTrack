@@ -3,11 +3,12 @@ import {
   ArrowRight, UserCheck, Pencil,
   MessageSquare, MessageSquareDiff, MessageSquareX,
   FileText, Paperclip, Shield, Monitor,
-  Eye, EyeOff, AlertTriangle, CheckCircle,
+  Eye, EyeOff, AlertTriangle, CheckCircle, Tags,
 } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import { cn } from '@/lib/utils';
 import type { BugHistoryEntry, Member } from '@/lib/types';
+import { describeLabelChange } from '@/lib/labels';
 
 const COMMENT_HTML_FIELDS = ['comment_added', 'comment_edited', 'comment_deleted'];
 
@@ -28,6 +29,7 @@ interface FieldConfig {
 const FIELD_CONFIG: Record<string, FieldConfig> = {
   workflowStatusId: { icon: ArrowRight, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-900/40' },
   assigneeId: { icon: UserCheck, color: 'text-violet-600', bg: 'bg-violet-100 dark:bg-violet-900/40' },
+  labels: { icon: Tags, color: 'text-fuchsia-600', bg: 'bg-fuchsia-100 dark:bg-fuchsia-900/40' },
   severity: { icon: Shield, color: 'text-orange-600', bg: 'bg-orange-100 dark:bg-orange-900/40' },
   title: { icon: Pencil, color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-800' },
   description: { icon: FileText, color: 'text-indigo-600', bg: 'bg-indigo-100 dark:bg-indigo-900/40' },
@@ -64,6 +66,8 @@ function buildDescription(
     }
     case 'severity':
       return `changed severity to ${newValue ? (SEVERITY_LABELS[newValue] ?? newValue) : 'unknown'}`;
+    case 'labels':
+      return describeLabelChange(oldValue, newValue);
     case 'title':
       return 'renamed bug';
     case 'description':

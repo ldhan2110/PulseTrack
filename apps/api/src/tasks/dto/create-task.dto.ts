@@ -8,6 +8,8 @@ import {
   Max,
   MinLength,
   MaxLength,
+  IsArray,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Priority } from '@prisma/client';
 
@@ -84,4 +86,10 @@ export class CreateTaskDto {
   @IsOptional()
   @IsString()
   taskCategoryId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  labelIds?: string[];
 }
