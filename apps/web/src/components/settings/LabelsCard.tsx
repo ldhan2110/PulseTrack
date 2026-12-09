@@ -20,6 +20,9 @@ interface Row extends SetLabelItem {
   key: string;
 }
 
+// Per-project ticket queries whose payload carries labels (prefix match on [key, projectId]).
+const TICKET_QUERY_KEYS = ['tasks', 'task', 'task-by-key', 'bugs', 'bug', 'bug-by-key', 'dashboard'] as const;
+
 let rowSeq = 0;
 const toRows = (labels: ProjectLabel[]): Row[] =>
   labels.map((l) => ({ key: l.id, id: l.id, name: l.name, color: l.color, isActive: l.isActive }));
@@ -39,8 +42,12 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
     mutationFn: (items: SetLabelItem[]) => api.setLabels(projectId, items),
     onSuccess: (data) => {
       qc.setQueryData(labelsQueryKey(projectId), data);
-      void qc.invalidateQueries({ queryKey: ['tasks', projectId] });
-      void qc.invalidateQueries({ queryKey: ['bugs', projectId] });
+      // Deactivating hides a label on tickets and re-enabling brings it back, so every
+      // cached ticket view (lists, detail pages, My Tasks) must refetch its labels.
+      for (const key of TICKET_QUERY_KEYS) {
+        void qc.invalidateQueries({ queryKey: [key, projectId] });
+      }
+      void qc.invalidateQueries({ queryKey: ['my-tasks'] });
       toast.success('Labels saved');
     },
     onError: (err: Error) => toast.error(err.message),

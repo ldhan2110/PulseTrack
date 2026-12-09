@@ -20,8 +20,7 @@ vi.mock('@/lib/api', () => ({
 import { LabelsCard } from './LabelsCard';
 import { validateLabelRows } from '@/lib/labels';
 
-function renderCard(canManage = true) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCard(canManage = true, qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={qc}>
       <LabelsCard projectId="p1" canManage={canManage} />
@@ -85,6 +84,21 @@ describe('LabelsCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(setLabels).toHaveBeenCalled());
     expect(setLabels.mock.calls[0][1][0]).toEqual({ id: 'l1', name: 'API', color: '#ff0000', isActive: false });
+  });
+
+  it('refreshes ticket lists and detail pages after saving (so re-enabled labels reappear)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(qc, 'invalidateQueries');
+    renderCard(true, qc);
+    await screen.findByDisplayValue('API');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove label' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(setLabels).toHaveBeenCalled());
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    const keys = invalidate.mock.calls.map(([arg]) => JSON.stringify(arg?.queryKey));
+    for (const k of [['tasks', 'p1'], ['task-by-key', 'p1'], ['task', 'p1'], ['bugs', 'p1'], ['bug-by-key', 'p1'], ['bug', 'p1'], ['my-tasks']]) {
+      expect(keys).toContain(JSON.stringify(k));
+    }
   });
 
   it('is read-only without manage permission', async () => {
