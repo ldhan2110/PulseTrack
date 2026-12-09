@@ -544,7 +544,7 @@ export function TasksTable({
   }
 
   return (
-    <div className="flex flex-col gap-3 flex-1 min-h-0">
+    <div className="flex flex-col gap-3">
       <TaskFilters
         table={table}
         members={members}
@@ -555,8 +555,8 @@ export function TasksTable({
         onGlobalFilterChange={setGlobalFilter}
       />
 
-      <div className="rounded-lg border overflow-hidden flex flex-col min-h-0">
-        <Table containerClassName="max-h-[calc(100vh-220px)] min-h-0">
+      <div className="rounded-lg border overflow-hidden">
+        <Table containerClassName="max-h-[calc(100vh-220px)]">
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} className="bg-muted/50 hover:bg-muted/50">
