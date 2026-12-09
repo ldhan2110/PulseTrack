@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Outlet, useParams } from 'react-router-dom';
+import { Outlet, useLocation, useParams } from 'react-router-dom';
 import { AppSidebar } from './AppSidebar';
 import { useUiStore } from '@/store/uiStore';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
@@ -15,12 +15,16 @@ import { useNotificationSync } from '@/hooks/useNotifications';
 const SIDEBAR_WIDTH = '256px';
 const SIDEBAR_WIDTH_COLLAPSED = '48px';
 
+// List pages with wide tables use the full content width instead of max-w-7xl.
+const FULL_WIDTH_ROUTE = /^\/projects\/[^/]+\/(backlog|bugs)\/?$/;
+
 export function ProjectLayout() {
   const { projectPrefix } = useParams<{ projectPrefix: string }>();
   const setActiveProjectId = useUiStore((s) => s.setActiveProjectId);
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed);
-  const fullWidth = useUiStore((s) => s.fullWidth);
+  const { pathname } = useLocation();
+  const fullWidth = useUiStore((s) => s.fullWidth) || FULL_WIDTH_ROUTE.test(pathname);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
 
   useMembershipSync();
