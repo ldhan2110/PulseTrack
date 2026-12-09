@@ -367,7 +367,7 @@ export function BacklogPage() {
           <TabsTrigger value="board">Board</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="table" className="mt-4">
+        <TabsContent value="table" className="mt-4 min-h-0 flex flex-col">
           <TasksTable
             tasks={taskList}
             projectId={projectId}
