@@ -138,3 +138,36 @@ describe('LABELS_INCLUDE', () => {
     expect(LABELS_INCLUDE.where).toEqual({ label: { isActive: true } });
   });
 });
+
+describe('ProjectsService.deleteLabel', () => {
+  const make = (found: { id: string; isActive: boolean } | null) => {
+    const prisma = {
+      projectLabel: {
+        findFirst: vi.fn().mockResolvedValue(found),
+        delete: vi.fn().mockResolvedValue({}),
+      },
+    };
+    return { prisma, service: new ProjectsService(prisma as any, {} as any) };
+  };
+
+  it('deletes an inactive label of the project', async () => {
+    const { prisma, service } = make({ id: 'l1', isActive: false });
+    await expect(service.deleteLabel('p1', 'l1')).resolves.toEqual({ deleted: true });
+    expect(prisma.projectLabel.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'l1', projectId: 'p1' } }),
+    );
+    expect(prisma.projectLabel.delete).toHaveBeenCalledWith({ where: { id: 'l1' } });
+  });
+
+  it('refuses an active label', async () => {
+    const { prisma, service } = make({ id: 'l1', isActive: true });
+    await expect(service.deleteLabel('p1', 'l1')).rejects.toThrow(/deactivate/);
+    expect(prisma.projectLabel.delete).not.toHaveBeenCalled();
+  });
+
+  it('404s for a label of another project', async () => {
+    const { prisma, service } = make(null);
+    await expect(service.deleteLabel('p1', 'other')).rejects.toThrow(/not found/i);
+    expect(prisma.projectLabel.delete).not.toHaveBeenCalled();
+  });
+});

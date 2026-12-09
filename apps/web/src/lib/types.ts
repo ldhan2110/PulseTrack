@@ -1516,6 +1516,8 @@ export interface ProjectLabel {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Usage counts (GET /labels only). */
+  _count?: { tasks: number; bugs: number };
 }
 
 /** Join row as returned by the API on tasks and bugs: `labels: { label }[]`. */

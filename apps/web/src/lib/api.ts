@@ -744,6 +744,8 @@ export const api = {
     request<ProjectLabel[]>(`/projects/${projectId}/labels`, {
       method: 'PUT', body: JSON.stringify({ labels }),
     }),
+  deleteLabel: (projectId: string, labelId: string) =>
+    request<{ deleted: true }>(`/projects/${projectId}/labels/${labelId}`, { method: 'DELETE' }),
 
   getGroups: (projectId: string) =>
     request<Group[]>(`/projects/${projectId}/groups`),

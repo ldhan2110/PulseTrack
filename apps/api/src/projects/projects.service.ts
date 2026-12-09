@@ -436,7 +436,26 @@ export class ProjectsService {
     return this.prisma.projectLabel.findMany({
       where: { projectId },
       orderBy: { position: 'asc' },
+      // usage counts: shown before a permanent delete
+      include: { _count: { select: { tasks: true, bugs: true } } },
     });
+  }
+
+  /**
+   * Permanently deletes an inactive label. Its task/bug links are removed by the
+   * FK cascade; history entries keep the old name as plain text.
+   */
+  async deleteLabel(projectId: string, labelId: string) {
+    const label = await this.prisma.projectLabel.findFirst({
+      where: { id: labelId, projectId },
+      select: { id: true, isActive: true },
+    });
+    if (!label) throw new NotFoundException('Label not found');
+    if (label.isActive) {
+      throw new BadRequestException('Remove (deactivate) the label before deleting it permanently');
+    }
+    await this.prisma.projectLabel.delete({ where: { id: labelId } });
+    return { deleted: true };
   }
 
   async setLabels(

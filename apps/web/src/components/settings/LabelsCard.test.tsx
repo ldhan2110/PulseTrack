@@ -4,16 +4,19 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const setLabels = vi.fn((_pid: string, labels: unknown[]) => Promise.resolve(labels));
+const deleteLabel = vi.fn((_pid: string, _id: string) => Promise.resolve({ deleted: true }));
+const BASE_LABELS = [
+  { id: 'l1', projectId: 'p1', name: 'API', color: '#ff0000', position: 0, isActive: true, createdAt: '', updatedAt: '' },
+  { id: 'l2', projectId: 'p1', name: 'UI', color: '#00ff00', position: 1, isActive: true, createdAt: '', updatedAt: '' },
+];
+const getLabels = vi.fn((_pid: string): Promise<unknown[]> => Promise.resolve(BASE_LABELS));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/api', () => ({
   api: {
-    getLabels: () =>
-      Promise.resolve([
-        { id: 'l1', projectId: 'p1', name: 'API', color: '#ff0000', position: 0, isActive: true, createdAt: '', updatedAt: '' },
-        { id: 'l2', projectId: 'p1', name: 'UI', color: '#00ff00', position: 1, isActive: true, createdAt: '', updatedAt: '' },
-      ]),
+    getLabels: (pid: string) => getLabels(pid),
     setLabels: (pid: string, labels: unknown[]) => setLabels(pid, labels),
+    deleteLabel: (pid: string, id: string) => deleteLabel(pid, id),
   },
 }));
 
@@ -28,7 +31,11 @@ function renderCard(canManage = true, qc = new QueryClient({ defaultOptions: { q
   );
 }
 
-beforeEach(() => setLabels.mockClear());
+beforeEach(() => {
+  setLabels.mockClear();
+  deleteLabel.mockClear();
+  getLabels.mockImplementation(() => Promise.resolve(BASE_LABELS));
+});
 
 describe('validateLabelRows', () => {
   it('rejects empty names, bad colors and duplicate active names', () => {
@@ -99,6 +106,25 @@ describe('LabelsCard', () => {
     for (const k of [['tasks', 'p1'], ['task-by-key', 'p1'], ['task', 'p1'], ['bugs', 'p1'], ['bug-by-key', 'p1'], ['bug', 'p1'], ['my-tasks']]) {
       expect(keys).toContain(JSON.stringify(k));
     }
+  });
+
+  it('offers permanent delete only for saved inactive labels, with a usage warning', async () => {
+    getLabels.mockImplementation(() =>
+      Promise.resolve([
+        ...BASE_LABELS,
+        { id: 'l3', projectId: 'p1', name: 'Old', color: '#999999', position: 2, isActive: false, createdAt: '', updatedAt: '', _count: { tasks: 2, bugs: 1 } },
+      ]),
+    );
+    renderCard();
+    await screen.findByDisplayValue('Old');
+    const buttons = screen.getAllByRole('button', { name: 'Delete label permanently' });
+    expect(buttons).toHaveLength(1);
+
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText(/Delete “Old” permanently?/)).toBeTruthy();
+    expect(screen.getByText(/removed from 2 tasks and 1 bug/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(deleteLabel).toHaveBeenCalledWith('p1', 'l3'));
   });
 
   it('is read-only without manage permission', async () => {

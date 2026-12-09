@@ -163,6 +163,16 @@ export class ProjectsController {
     return this.projectsService.setLabels(projectId, dto.labels, req.user.id);
   }
 
+  @Delete(':projectId/labels/:labelId')
+  @UseGuards(ProjectRolesGuard)
+  @RequirePermission('projectSettings', 'update')
+  deleteLabel(
+    @Param('projectId') projectId: string,
+    @Param('labelId') labelId: string,
+  ) {
+    return this.projectsService.deleteLabel(projectId, labelId);
+  }
+
   @Post(':projectId/avatar')
   @UseGuards(ProjectRolesGuard)
   @RequirePermission('projectSettings', 'update')

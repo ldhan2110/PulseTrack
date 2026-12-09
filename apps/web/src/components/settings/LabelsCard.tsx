@@ -1,10 +1,20 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, Plus, Tag, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Tag, Trash2, Undo2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { api } from '@/lib/api';
 import { useLabels } from '@/hooks/useLabels';
 import { DEFAULT_LABEL_COLOR, HEX_COLOR_RE, labelsQueryKey, validateLabelRows } from '@/lib/labels';
@@ -24,6 +34,15 @@ interface Row extends SetLabelItem {
 const TICKET_QUERY_KEYS = ['tasks', 'task', 'task-by-key', 'bugs', 'bug', 'bug-by-key', 'dashboard'] as const;
 
 let rowSeq = 0;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function usageText(label: ProjectLabel | null): string {
+  const tasks = label?._count?.tasks ?? 0;
+  const bugs = label?._count?.bugs ?? 0;
+  if (tasks + bugs === 0) return 'It is not on any task or bug.';
+  return `It will be removed from ${plural(tasks, 'task')} and ${plural(bugs, 'bug')}. Activity history keeps the old name.`;
+}
 const toRows = (labels: ProjectLabel[]): Row[] =>
   labels.map((l) => ({ key: l.id, id: l.id, name: l.name, color: l.color, isActive: l.isActive }));
 
@@ -38,17 +57,34 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
   const [rows, setRows] = useState<Row[]>(() => toRows(labels));
   const [dirty, setDirty] = useState(false);
 
+  const [confirmDelete, setConfirmDelete] = useState<ProjectLabel | null>(null);
+
+  // Deactivating hides a label on tickets, re-enabling brings it back and deleting removes
+  // it, so every cached ticket view (lists, detail pages, My Tasks) must refetch its labels.
+  const refreshTickets = () => {
+    for (const key of TICKET_QUERY_KEYS) {
+      void qc.invalidateQueries({ queryKey: [key, projectId] });
+    }
+    void qc.invalidateQueries({ queryKey: ['my-tasks'] });
+  };
+
   const save = useMutation({
     mutationFn: (items: SetLabelItem[]) => api.setLabels(projectId, items),
     onSuccess: (data) => {
       qc.setQueryData(labelsQueryKey(projectId), data);
-      // Deactivating hides a label on tickets and re-enabling brings it back, so every
-      // cached ticket view (lists, detail pages, My Tasks) must refetch its labels.
-      for (const key of TICKET_QUERY_KEYS) {
-        void qc.invalidateQueries({ queryKey: [key, projectId] });
-      }
-      void qc.invalidateQueries({ queryKey: ['my-tasks'] });
+      refreshTickets();
       toast.success('Labels saved');
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: (labelId: string) => api.deleteLabel(projectId, labelId),
+    onSuccess: () => {
+      setConfirmDelete(null);
+      void qc.invalidateQueries({ queryKey: labelsQueryKey(projectId) });
+      refreshTickets();
+      toast.success('Label deleted');
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -112,6 +148,8 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
         <div className="flex flex-col gap-2">
           {rows.map((row, idx) => {
             const locked = !canManage || !row.isActive;
+            // Permanent delete is offered only for labels already saved as inactive.
+            const saved = row.id ? labels.find((l) => l.id === row.id) : undefined;
             return (
               <div key={row.key} className="flex items-center gap-2" data-testid="label-row">
                 <input
@@ -160,6 +198,20 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
                     >
                       {row.id && !row.isActive ? <Undo2 className="size-3.5" /> : <Trash2 className="size-3.5" />}
                     </Button>
+                    {saved?.isActive === false && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-destructive hover:text-destructive"
+                        aria-label="Delete label permanently"
+                        title={dirty ? 'Save or discard your changes first' : 'Delete permanently'}
+                        disabled={dirty || remove.isPending}
+                        onClick={() => setConfirmDelete(saved)}
+                      >
+                        <XCircle className="size-3.5" />
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -181,8 +233,32 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          Removing a saved label deactivates it: it is hidden from all tickets and can no longer be picked. Restore it to show it again.
+          Removing a saved label deactivates it: it is hidden from all tickets and can no longer be picked. Restore it to show it again,
+          or delete it permanently.
         </p>
+        <AlertDialog open={!!confirmDelete} onOpenChange={(o) => !o && !remove.isPending && setConfirmDelete(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete “{confirmDelete?.name}” permanently?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {usageText(confirmDelete)}
+                <span className="mt-2 block font-medium text-destructive">This can’t be undone.</span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={remove.isPending}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={remove.isPending}
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (confirmDelete) remove.mutate(confirmDelete.id);
+                }}
+              >
+                {remove.isPending ? 'Deleting…' : 'Delete permanently'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </CardContent>
     </Card>
   );
