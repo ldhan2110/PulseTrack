@@ -212,6 +212,8 @@ function LabelsEditor({ projectId, canManage, labels }: Props & { labels: Projec
                         <XCircle className="size-3.5" />
                       </Button>
                     )}
+                    {/* keep a 4th slot on every row so inputs and icons line up */}
+                    {saved?.isActive !== false && <span className="size-7 shrink-0" aria-hidden="true" />}
                   </div>
                 )}
               </div>
